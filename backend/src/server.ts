@@ -5,12 +5,16 @@ import dotenv from 'dotenv';
 import { Server } from 'socket.io';
 import { setupSockets } from './socket';
 import { prisma } from './prisma';
+import setupRoutes from './routes/setup.routes';
 
 dotenv.config();
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// Setup API Routes
+app.use('/api/setup', setupRoutes);
 
 const server = http.createServer(app);
 
