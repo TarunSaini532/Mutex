@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Drive {
+  id           String        @id @default(cuid())
+  date         DateTime
+  driveStatus  String        @default("setup") // setup, live, ended
+  roles        Role[]
+  rounds       Round[]
+  panels       Panel[]
+  interviewers Interviewer[]
+}
+
+model Role {
+  id       String    @id @default(cuid())
+  driveId  String
+  drive    Drive     @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  name     String
+  rounds   Round[]
+  panels   Panel[]
+  students Student[]
+}
+
+model Round {
+  id          String    @id @default(cuid())
+  driveId     String
+  drive       Drive     @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  roleId      String
+  role        Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  roundNumber Int
+  name        String
+  isFinal     Boolean   @default(false)
+  panels      Panel[]
+  students    Student[]
+  reviews     Review[]
+}
+
+model Panel {
+  id               String       @id @default(cuid())
+  driveId          String
+  drive            Drive        @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  label            String
+  roleId           String?
+  role             Role?        @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  roundId          String?
+  round            Round?       @relation(fields: [roundId], references: [id], onDelete: SetNull)
+  interviewerId    String?
+  interviewer      Interviewer? @relation(fields: [interviewerId], references: [id], onDelete: SetNull)
+  active           Boolean      @default(true)
+  status           String       @default("idle") // idle, busy
+  currentStudentId String?
+  students         Student[]
+  reviews          Review[]
+  auditLogs        AuditLog[]
+}
+
+model Interviewer {
+  id      String  @id @default(cuid())
+  driveId String
+  drive   Drive   @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  name    String
+  company String
+  panels  Panel[]
+}
+
+model Student {
+  id             String             @id @default(cuid())
+  rollNo         String
+  name           String
+  roleId         String
+  role           Role               @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  currentRoundId String
+  currentRound   Round              @relation(fields: [currentRoundId], references: [id], onDelete: Restrict)
+  status         String             @default("waiting") // waiting, called, in_progress, on_hold, shortlisted, rejected, absent
+  oaStatus       String             @default("pending") // pending, completed, passed, failed
+  currentPanelId String?
+  currentPanel   Panel?             @relation(fields: [currentPanelId], references: [id], onDelete: SetNull)
+  holdReason     String?            // clash, hr_pending
+  updatedAt      DateTime           @updatedAt
+  createdAt      DateTime           @default(now())
+  credential     StudentCredential?
+  reviews        Review[]
+  auditLogs      AuditLog[]
+
+  @@index([status])
+  @@index([roleId])
+}
+
+model StudentCredential {
+  id           String  @id @default(cuid())
+  studentId    String  @unique
+  student      Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  passwordHash String
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  panelId   String
+  panel     Panel    @relation(fields: [panelId], references: [id], onDelete: Cascade)
+  roundId   String
+  round     Round    @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  tags      String[]
+  rating    Int?
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  ts        DateTime @default(now())
+  actorType String // system, spc, coordinator, student
+  actorId   String?
+  action    String
+  studentId String?
+  student   Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  panelId   String?
+  panel     Panel?   @relation(fields: [panelId], references: [id], onDelete: SetNull)
+  meta      Json?
+
+  @@index([studentId])
+  @@index([ts])
+}
