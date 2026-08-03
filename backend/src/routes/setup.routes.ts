@@ -5,7 +5,10 @@ import {
   createRole,
   createRound,
   createPanel,
-  bulkImportStudents
+  bulkImportStudents,
+  createStaff,
+  createInterviewersBulk,
+  updateDriveStatus
 } from '../controllers/setup.controller';
 
 const router = Router();
@@ -14,9 +17,12 @@ const router = Router();
 router.use(authMiddleware(['coordinator']));
 
 router.post('/drives', createDrive);
+router.put('/drives/:id/status', updateDriveStatus);
 router.post('/roles', createRole);
 router.post('/rounds', createRound);
 router.post('/panels', createPanel);
 router.post('/students/bulk', bulkImportStudents);
+router.post('/staff', createStaff);
+router.post('/interviewers/bulk', createInterviewersBulk);
 
 export default router;
