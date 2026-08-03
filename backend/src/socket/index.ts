@@ -2,16 +2,17 @@ import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { AuthPayload } from '../middleware/auth';
 import { prisma } from '../prisma';
-import * as actionServiceModule from '../services/action.service';
+import { setSocketEmitters, actionService } from '../services/action.service';
 
 export const setupSockets = (io: Server) => {
-  actionServiceModule.broadcastEvent = (event: string, payload: any) => {
-    io.to('drive_room').emit(event, payload);
-  };
-  
-  actionServiceModule.targetedEvent = (studentId: string, event: string, payload: any) => {
-    io.to(`student_${studentId}`).emit(event, payload);
-  };
+  setSocketEmitters(
+    (event: string, payload: any) => {
+      io.to('drive_room').emit(event, payload);
+    },
+    (studentId: string, event: string, payload: any) => {
+      io.to(`student_${studentId}`).emit(event, payload);
+    }
+  );
 
   io.use((socket, next) => {
     const token = socket.handshake.auth.token;
@@ -38,7 +39,10 @@ export const setupSockets = (io: Server) => {
     socket.on('sync:full_state', async (callback) => {
       try {
         if (user.role === 'student') {
-          const student = await prisma.student.findUnique({ where: { id: user.studentId } });
+          const student = await prisma.student.findUnique({ 
+            where: { id: user.studentId },
+            include: { driveSummaries: true }
+          });
           if (callback) callback({ success: true, data: student });
         } else {
           const panels = await prisma.panel.findMany({ where: { active: true } });
@@ -55,7 +59,7 @@ export const setupSockets = (io: Server) => {
         return;
       }
       try {
-        const studentId = await actionServiceModule.actionService.callNext(panelId, user.studentId || socket.id, user.role);
+        const studentId = await actionService.callNext(panelId, user.studentId || socket.id, user.role);
         if (studentId) {
           if (callback) callback({ success: true, data: { studentId } });
         } else {
@@ -72,7 +76,7 @@ export const setupSockets = (io: Server) => {
         return;
       }
       try {
-        const success = await actionServiceModule.actionService.recordResult(
+        const success = await actionService.recordResult(
           panelId, studentId, result, notes, rating, tags, user.studentId || socket.id, user.role
         );
         if (success) {

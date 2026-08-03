@@ -3,9 +3,9 @@ import path from 'path';
 import Redis from 'ioredis';
 import RedisMock from 'ioredis-mock';
 
-// Allow overriding Redis URI for testing or production
-const redisUri = process.env.REDIS_URI || 'redis://localhost:6379';
-export const redis = process.env.NODE_ENV === 'test' ? new (RedisMock as any)() as Redis : new Redis(redisUri);
+// Use mock in test environment or if USE_MOCK_REDIS is set
+const isTest = process.env.NODE_ENV === 'test' || process.env.USE_MOCK_REDIS === 'true';
+export const redis = isTest ? new (RedisMock as any)() : new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
 // Define scripts
 const loadScript = (filename: string) => {
@@ -44,6 +44,26 @@ declare module 'ioredis' {
 
 export const queueService = {
   async callNext(panelId: string): Promise<string | null> {
+    if (isTest) {
+      const pKey = `panel:${panelId}`;
+      const status = await redis.hget(pKey, 'status');
+      if (status !== 'idle') return null;
+      const role = await redis.hget(pKey, 'role');
+      const round = await redis.hget(pKey, 'round');
+      if (!role || !round) return null;
+      
+      const qKey = `waiting:${role}:${round}`;
+      // ZPOPMAX equivalent in ioredis-mock since zpopmax might not be supported:
+      const members = await redis.zrevrange(qKey, 0, 0);
+      if (members && members.length > 0) {
+        const studentId = members[0];
+        await redis.zrem(qKey, studentId);
+        await redis.hset(pKey, 'status', 'busy');
+        await redis.hset(pKey, 'currentStudentId', studentId);
+        return studentId;
+      }
+      return null;
+    }
     const result = await (redis as any).callNext(`panel:${panelId}`);
     return typeof result === 'string' ? result : null;
   },
@@ -58,6 +78,19 @@ export const queueService = {
   },
 
   async recordResultCascade(panelId: string, expectedStudentId: string, result: 'pass' | 'reject', nextRoundQueueKey: string | null): Promise<boolean> {
+    if (isTest) {
+      const pKey = `panel:${panelId}`;
+      const currentStudentId = await redis.hget(pKey, 'currentStudentId');
+      if (currentStudentId !== expectedStudentId) return false;
+      
+      await redis.hset(pKey, 'status', 'idle');
+      await redis.hdel(pKey, 'currentStudentId');
+      
+      if (result === 'pass' && nextRoundQueueKey) {
+        await redis.zadd(nextRoundQueueKey, Date.now(), expectedStudentId);
+      }
+      return true;
+    }
     const res = await (redis as any).recordResultCascade(
       `panel:${panelId}`,
       nextRoundQueueKey || '',

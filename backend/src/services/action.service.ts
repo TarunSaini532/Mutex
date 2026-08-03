@@ -9,6 +9,14 @@ export let targetedEvent = (studentId: string, event: string, payload: any) => {
   // Overridden by socket/index.ts
 };
 
+export const setSocketEmitters = (
+  broadcast: typeof broadcastEvent,
+  targeted: typeof targetedEvent
+) => {
+  broadcastEvent = broadcast;
+  targetedEvent = targeted;
+};
+
 export const actionService = {
   async rebuildRedisState(): Promise<void> {
     await redis.flushdb();
@@ -128,7 +136,7 @@ export const actionService = {
     }
 
     try {
-      await prisma.$transaction(async (tx) => {
+      await prisma.$transaction(async (tx: any) => {
         await tx.panel.update({ where: { id: panelId }, data: { status: 'idle' } });
         await tx.student.update({ where: { id: studentId }, data: updatePayload });
 
