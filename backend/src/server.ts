@@ -6,6 +6,9 @@ import { Server } from 'socket.io';
 import { setupSockets } from './socket';
 import { prisma } from './prisma';
 import setupRoutes from './routes/setup.routes';
+import authRoutes from './routes/auth.routes';
+import actionRoutes from './routes/action.routes';
+import interviewerRoutes from './routes/interviewer.routes';
 
 dotenv.config();
 
@@ -15,6 +18,10 @@ app.use(express.json());
 
 // Setup API Routes
 app.use('/api/setup', setupRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/actions', actionRoutes);
+app.use('/api/interviewer', interviewerRoutes);
+
 
 const server = http.createServer(app);
 
