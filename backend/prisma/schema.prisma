@@ -15,6 +15,8 @@ model Drive {
   rounds       Round[]
   panels       Panel[]
   interviewers Interviewer[]
+  reviews      Review[]
+  driveSummaries DriveSummary[]
 }
 
 model Role {
@@ -58,15 +60,18 @@ model Panel {
   students         Student[]
   reviews          Review[]
   auditLogs        AuditLog[]
+  staffUsers       StaffUser[]
 }
 
 model Interviewer {
   id      String  @id @default(cuid())
   driveId String
   drive   Drive   @relation(fields: [driveId], references: [id], onDelete: Cascade)
-  name    String
-  company String
-  panels  Panel[]
+  name           String
+  company        String
+  credentialHash String
+  panels         Panel[]
+  reviews        Review[]
 }
 
 model Student {
@@ -86,6 +91,7 @@ model Student {
   createdAt      DateTime           @default(now())
   credential     StudentCredential?
   reviews        Review[]
+  driveSummaries DriveSummary[]
   auditLogs      AuditLog[]
 
   @@index([status])
@@ -107,10 +113,26 @@ model Review {
   panel     Panel    @relation(fields: [panelId], references: [id], onDelete: Cascade)
   roundId   String
   round     Round    @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  driveId       String
+  drive         Drive    @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  interviewerId String
+  interviewer   Interviewer @relation(fields: [interviewerId], references: [id], onDelete: Cascade)
   tags      String[]
   rating    Int?
   notes     String?
   createdAt DateTime @default(now())
+}
+
+model DriveSummary {
+  id        String   @id @default(cuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  driveId   String
+  drive     Drive    @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, driveId])
 }
 
 model AuditLog {
@@ -127,4 +149,14 @@ model AuditLog {
 
   @@index([studentId])
   @@index([ts])
+}
+
+model StaffUser {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String
+  role            String   // 'spc' or 'coordinator'
+  assignedPanelId String?
+  assignedPanel   Panel?   @relation(fields: [assignedPanelId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
 }

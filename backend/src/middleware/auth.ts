@@ -2,9 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 
 export interface AuthPayload {
-  role: 'spc' | 'coordinator' | 'student' | 'readonly';
+  role: 'spc' | 'coordinator' | 'student' | 'readonly' | 'interviewer';
   studentId?: string; // only for student
-  panelId?: string; // optionally for spc
+  panelId?: string; // for spc and interviewer
+  interviewerId?: string; // for interviewer
 }
 
 export const authMiddleware = (allowedRoles: string[]) => {
@@ -33,6 +34,18 @@ export const authMiddleware = (allowedRoles: string[]) => {
       if (payload.role === 'student' && req.body && req.body.studentId) {
         if (payload.studentId !== req.body.studentId) {
           return res.status(403).json({ error: 'Forbidden: Cannot access other student data' });
+        }
+      }
+
+      // Strict scoping for interviewer
+      if (payload.role === 'interviewer' && req.params.panelId) {
+        if (payload.panelId !== req.params.panelId) {
+          return res.status(403).json({ error: 'Forbidden: Cannot access other panel data' });
+        }
+      }
+      if (payload.role === 'interviewer' && req.body && req.body.panelId) {
+        if (payload.panelId !== req.body.panelId) {
+          return res.status(403).json({ error: 'Forbidden: Cannot access other panel data' });
         }
       }
 
