@@ -39,9 +39,11 @@ export default function InterviewerDashboard() {
     return () => clearInterval(interval);
   }, [auth, hasHydrated]);
 
+  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
   const fetchCurrentStudent = async () => {
     try {
-      const res = await fetch('http://localhost:3001/api/interviewer/current-student', {
+      const res = await fetch(`${API_URL}/api/interviewer/current-student`, {
         headers: {
           'Authorization': `Bearer ${auth.token}`
         }
@@ -74,7 +76,7 @@ export default function InterviewerDashboard() {
     setError('');
 
     try {
-      const res = await fetch('http://localhost:3001/api/interviewer/review', {
+      const res = await fetch(`${API_URL}/api/interviewer/review`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
