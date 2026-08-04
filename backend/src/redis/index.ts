@@ -3,8 +3,8 @@ import path from 'path';
 import Redis from 'ioredis';
 import RedisMock from 'ioredis-mock';
 
-// Use mock in test environment or if USE_MOCK_REDIS is set
-const isTest = process.env.NODE_ENV === 'test' || process.env.USE_MOCK_REDIS === 'true';
+// Use mock only if USE_MOCK_REDIS is set explicitly
+const isTest = process.env.USE_MOCK_REDIS === 'true';
 export const redis = isTest ? new (RedisMock as any)() : new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
 // Define scripts
@@ -53,8 +53,8 @@ export const queueService = {
       if (!role || !round) return null;
       
       const qKey = `waiting:${role}:${round}`;
-      // ZPOPMAX equivalent in ioredis-mock since zpopmax might not be supported:
-      const members = await redis.zrevrange(qKey, 0, 0);
+      // ZPOPMIN equivalent in ioredis-mock since zpopmin might not be supported:
+      const members = await redis.zrange(qKey, 0, 0);
       if (members && members.length > 0) {
         const studentId = members[0];
         await redis.zrem(qKey, studentId);

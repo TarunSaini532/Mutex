@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store';
 import { LogOut, Activity, Users, Monitor, Settings } from 'lucide-react';
@@ -10,11 +10,18 @@ export default function CoordinatorDashboard() {
   const { auth, driveState, connectionState, logout } = useAppStore();
   const router = useRouter();
 
+  const [hasHydrated, setHasHydrated] = useState(false);
+
   useEffect(() => {
-    if (!auth.token || auth.role !== 'coordinator') {
+    useAppStore.persist.onFinishHydration(() => setHasHydrated(true));
+    setHasHydrated(useAppStore.persist.hasHydrated());
+  }, []);
+
+  useEffect(() => {
+    if (hasHydrated && (!auth.token || auth.role !== 'coordinator')) {
       router.push('/staff/login');
     }
-  }, [auth, router]);
+  }, [auth, router, hasHydrated]);
 
   if (!auth.token || auth.role !== 'coordinator') return null;
 

@@ -8,6 +8,13 @@ export default function InterviewerDashboard() {
   const router = useRouter();
   const { auth, logout } = useAppStore();
   
+  const [hasHydrated, setHasHydrated] = useState(false);
+
+  useEffect(() => {
+    useAppStore.persist.onFinishHydration(() => setHasHydrated(true));
+    setHasHydrated(useAppStore.persist.hasHydrated());
+  }, []);
+
   const [student, setStudent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -19,6 +26,7 @@ export default function InterviewerDashboard() {
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
+    if (!hasHydrated) return;
     if (auth.role !== 'interviewer') {
       router.replace('/interviewer/login');
       return;
@@ -29,7 +37,7 @@ export default function InterviewerDashboard() {
     // Alternatively, Socket.io could be used, but since Interviewer portal is light, polling every 5s is ok for v1.
     const interval = setInterval(fetchCurrentStudent, 5000);
     return () => clearInterval(interval);
-  }, [auth]);
+  }, [auth, hasHydrated]);
 
   const fetchCurrentStudent = async () => {
     try {

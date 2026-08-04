@@ -47,8 +47,11 @@ ${notes}
 Synthesize this into a concise, professional "areas to work on" summary for the candidate. Focus strictly on constructive feedback based only on the provided notes and tags. Do not exceed 3 sentences.`;
 
         const chatCompletion = await groq.chat.completions.create({
-          messages: [{ role: 'user', content: prompt }],
-          model: 'llama3-8b-8192',
+          messages: [
+            { role: 'system', content: 'You are a helpful assistant summarizing interview feedback.' },
+            { role: 'user', content: prompt }
+          ],
+          model: 'llama-3.1-8b-instant',
           temperature: 0.5,
           max_tokens: 150
         });

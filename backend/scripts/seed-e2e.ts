@@ -111,8 +111,35 @@ async function main() {
     }
   });
 
-  console.log('Created students. E2E DB seed complete.');
-  
+  console.log('Created students.');
+
+  // Create Interviewer
+  const interviewerHash = await bcrypt.hash('password123', 10);
+  const interviewerA = await prisma.interviewer.create({
+    data: {
+      driveId: drive.id,
+      name: 'Interviewer A',
+      company: 'Tech Corp',
+      credentialHash: interviewerHash,
+    }
+  });
+
+  const interviewerB = await prisma.interviewer.create({
+    data: {
+      driveId: drive.id,
+      name: 'Interviewer B',
+      company: 'Tech Corp',
+      credentialHash: interviewerHash,
+    }
+  });
+
+  // Assign Interviewer A to Tech Panel
+  await prisma.panel.update({
+    where: { id: techPanel?.id },
+    data: { interviewerId: interviewerA.id }
+  });
+
+  console.log('Created interviewers. E2E DB seed complete.');
   // 5. Rebuild Redis state so queues are populated
   const { actionService } = require('../src/services/action.service');
   await actionService.rebuildRedisState();

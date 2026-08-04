@@ -18,11 +18,18 @@ export default function SpcView() {
   const [loadingAction, setLoadingAction] = useState(false);
   const [resultNotes, setResultNotes] = useState('');
 
+  const [hasHydrated, setHasHydrated] = useState(false);
+
   useEffect(() => {
-    if (!auth.token || auth.role !== 'spc') {
+    useAppStore.persist.onFinishHydration(() => setHasHydrated(true));
+    setHasHydrated(useAppStore.persist.hasHydrated());
+  }, []);
+
+  useEffect(() => {
+    if (hasHydrated && (!auth.token || auth.role !== 'spc')) {
       router.push('/staff/login');
     }
-  }, [auth, router]);
+  }, [auth, router, hasHydrated]);
 
   if (!auth.token || auth.role !== 'spc') return null;
 

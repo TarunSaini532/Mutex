@@ -136,6 +136,7 @@ export const actionService = {
     }
 
     try {
+      const panelInfo = await prisma.panel.findUnique({ where: { id: panelId } });
       await prisma.$transaction(async (tx: any) => {
         await tx.panel.update({ where: { id: panelId }, data: { status: 'idle' } });
         await tx.student.update({ where: { id: studentId }, data: updatePayload });
@@ -146,6 +147,8 @@ export const actionService = {
               studentId,
               panelId,
               roundId: student.currentRoundId,
+              driveId: panelInfo?.driveId,
+              interviewerId: panelInfo?.interviewerId,
               tags,
               rating,
               notes
