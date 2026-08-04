@@ -9,11 +9,14 @@ import setupRoutes from './routes/setup.routes';
 import authRoutes from './routes/auth.routes';
 import actionRoutes from './routes/action.routes';
 import interviewerRoutes from './routes/interviewer.routes';
+import { redis } from './redis';
 
 dotenv.config();
 
+const FRONTEND_ORIGIN = process.env.FRONTEND_URL || 'http://localhost:3000';
+
 const app = express();
-app.use(cors());
+app.use(cors({ origin: FRONTEND_ORIGIN, credentials: true }));
 app.use(express.json());
 
 // Setup API Routes
@@ -22,14 +25,27 @@ app.use('/api/auth', authRoutes);
 app.use('/api/actions', actionRoutes);
 app.use('/api/interviewer', interviewerRoutes);
 
+app.get('/health', async (req, res) => {
+  try {
+    // Check Postgres
+    await prisma.$queryRaw`SELECT 1`;
+    // Check Redis
+    await redis.ping();
+    res.status(200).json({ status: 'ok', postgres: 'connected', redis: 'connected' });
+  } catch {
+    // Do not leak internal error details (connection strings, hostnames, stack traces)
+    res.status(503).json({ status: 'error', error: 'Service Unavailable' });
+  }
+});
 
 const server = http.createServer(app);
 
 // Setup Socket.io
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
+    origin: FRONTEND_ORIGIN,
+    methods: ['GET', 'POST'],
+    credentials: true
   }
 });
 setupSockets(io);
