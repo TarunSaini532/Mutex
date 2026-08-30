@@ -12,22 +12,15 @@ function cn(...inputs: (string | undefined | null | false)[]) {
 }
 
 export default function DisplayBoard() {
-  const { auth, driveState, connectionState } = useAppStore();
+  const { auth, driveState, connectionState, _hasHydrated } = useAppStore();
   const router = useRouter();
   const [currentTime, setCurrentTime] = useState(new Date());
 
-  const [hasHydrated, setHasHydrated] = useState(false);
-
   useEffect(() => {
-    useAppStore.persist.onFinishHydration(() => setHasHydrated(true));
-    setHasHydrated(useAppStore.persist.hasHydrated());
-  }, []);
-
-  useEffect(() => {
-    if (hasHydrated && (!auth.token || (auth.role !== 'coordinator' && auth.role !== 'readonly' && auth.role !== 'spc'))) {
+    if (_hasHydrated && (!auth.token || (auth.role !== 'coordinator' && auth.role !== 'readonly' && auth.role !== 'spc'))) {
       router.push('/staff/login');
     }
-  }, [auth, router, hasHydrated]);
+  }, [auth, router, _hasHydrated]);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);

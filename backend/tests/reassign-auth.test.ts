@@ -36,4 +36,14 @@ describe('Role Authorization for Coordinator Overrides', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
+
+  afterAll(async () => {
+    const { prisma } = require('../src/prisma');
+    const { redis } = require('../src/redis');
+    const { io, server } = require('../src/server');
+    await prisma.$disconnect();
+    await redis.quit();
+    io.close();
+    server.close();
+  });
 });

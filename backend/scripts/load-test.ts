@@ -52,7 +52,7 @@ async function getCoordinatorToken(): Promise<string> {
   const data = await fetchJson(`${API_URL}/api/auth/staff/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'coord@test.com', password: 'password123' }),
+    body: JSON.stringify({ email: 'coord@chitkara.edu.in', password: 'password123' }),
   });
   return data.token;
 }
@@ -61,7 +61,7 @@ async function getSpcToken(): Promise<string> {
   const data = await fetchJson(`${API_URL}/api/auth/staff/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'spc@test.com', password: 'password123' }),
+    body: JSON.stringify({ email: 'spc@chitkara.edu.in', password: 'password123' }),
   });
   return data.token;
 }

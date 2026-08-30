@@ -23,6 +23,7 @@ export interface PanelState {
 
 export interface DriveState {
   panels: PanelState[];
+  students?: StudentState[];
 }
 
 export interface StudentState {
@@ -33,7 +34,11 @@ export interface StudentState {
   oaStatus: string;
   currentRoundId: string;
   currentPanelId: string | null;
+  roleId?: string;
+  panelJoinedAt?: string | null;
   holdReason: string | null;
+  pendingDecisionByInterviewer?: { name: string } | null;
+  updatedAt?: string;
   driveSummaries?: { driveId: string, content: string }[];
 }
 
@@ -53,6 +58,10 @@ interface AppStore {
 
   studentState: StudentState | null;
   setStudentState: (state: StudentState) => void;
+
+  // Hydration state
+  _hasHydrated: boolean;
+  setHasHydrated: (state: boolean) => void;
 }
 
 export const useAppStore = create<AppStore>()(
@@ -73,10 +82,16 @@ export const useAppStore = create<AppStore>()(
 
       studentState: null,
       setStudentState: (state) => set({ studentState: state }),
+
+      _hasHydrated: false,
+      setHasHydrated: (state) => set({ _hasHydrated: state }),
     }),
     {
       name: 'mutex-auth-storage',
       partialize: (state) => ({ auth: state.auth }), // Only persist auth
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true);
+      },
     }
   )
 );

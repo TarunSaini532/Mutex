@@ -3,7 +3,10 @@ import { prisma } from '../prisma';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecret';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('FATAL: JWT_SECRET environment variable is missing.');
+}
 
 export const loginStaff = async (req: Request, res: Response) => {
   try {
@@ -24,6 +27,7 @@ export const loginStaff = async (req: Request, res: Response) => {
 
     const token = jwt.sign(
       { 
+        id: staff.id,
         role: staff.role, 
         panelId: staff.assignedPanelId 
       },
@@ -31,7 +35,13 @@ export const loginStaff = async (req: Request, res: Response) => {
       { expiresIn: '30d' }
     );
 
-    return res.status(200).json({ 
+        res.cookie('mutex_token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
+    });
+return res.status(200).json({ 
       success: true, 
       token, 
       data: { 
@@ -75,7 +85,13 @@ export const loginStudent = async (req: Request, res: Response) => {
       { expiresIn: '30d' }
     );
 
-    return res.status(200).json({ 
+        res.cookie('mutex_token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
+    });
+return res.status(200).json({ 
       success: true, 
       token, 
       data: { 
@@ -128,7 +144,13 @@ export const loginInterviewer = async (req: Request, res: Response) => {
       { expiresIn: '30d' }
     );
 
-    return res.status(200).json({ 
+        res.cookie('mutex_token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
+    });
+return res.status(200).json({ 
       success: true, 
       token, 
       data: { 
@@ -140,4 +162,9 @@ export const loginInterviewer = async (req: Request, res: Response) => {
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
+};
+
+export const verifyMe = async (req: Request, res: Response) => {
+  // authMiddleware already verified the token if they reach here
+  return res.status(200).json({ success: true, data: (req as any).user });
 };

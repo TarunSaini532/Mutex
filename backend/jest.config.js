@@ -1,4 +1,5 @@
 process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'supersecret';
 
 /** @type {import('ts-jest').JestConfigWithTsJest} */
 module.exports = {

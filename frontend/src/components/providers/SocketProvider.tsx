@@ -19,7 +19,16 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     }
 
     const url = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-    
+
+    // Validate token on mount
+    fetch(`${url}/api/auth/me`, {
+      headers: { 'Authorization': `Bearer ${auth.token}` }
+    }).then(res => {
+      if (!res.ok) {
+        useAppStore.getState().logout();
+      }
+    }).catch(err => console.error('Auth validation failed', err));
+
     setConnectionState('connecting');
     
     const socket = io(url, {
@@ -82,6 +91,27 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
               : p
           );
           return { driveState: { ...state.driveState, panels } };
+        });
+      }
+    });
+
+    socket.on('student:status_changed', (payload: any) => {
+      if (auth.role === 'student') {
+        if (payload.studentId === auth.studentId) {
+           useAppStore.setState((state) => {
+             if (!state.studentState) return state;
+             return { studentState: { ...state.studentState, status: payload.status, currentPanelId: payload.currentPanelId, panelJoinedAt: payload.panelJoinedAt } };
+           });
+        }
+      } else {
+        useAppStore.setState((state) => {
+          if (!state.driveState || !state.driveState.students) return state;
+          const students = state.driveState.students.map(s => 
+            s.id === payload.studentId
+              ? { ...s, status: payload.status, currentPanelId: payload.currentPanelId, panelJoinedAt: payload.panelJoinedAt, updatedAt: new Date().toISOString() }
+              : s
+          );
+          return { driveState: { ...state.driveState, students } };
         });
       }
     });

@@ -9,6 +9,7 @@ import setupRoutes from './routes/setup.routes';
 import authRoutes from './routes/auth.routes';
 import actionRoutes from './routes/action.routes';
 import interviewerRoutes from './routes/interviewer.routes';
+import studentRoutes from './routes/student.routes';
 import { redis } from './redis';
 
 dotenv.config();
@@ -24,6 +25,7 @@ app.use('/api/setup', setupRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/actions', actionRoutes);
 app.use('/api/interviewer', interviewerRoutes);
+app.use('/api/student', studentRoutes);
 
 app.get('/health', async (req, res) => {
   try {

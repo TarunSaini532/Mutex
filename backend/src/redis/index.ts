@@ -27,23 +27,35 @@ redis.defineCommand('reassignPanelRole', {
   lua: loadScript('reassignPanelRole.lua'),
 });
 
+redis.defineCommand('togglePause', {
+  numberOfKeys: 1,
+  lua: loadScript('togglePause.lua'),
+});
+
 redis.defineCommand('recordResultCascade', {
   numberOfKeys: 2,
   lua: loadScript('recordResultCascade.lua'),
 });
 
+redis.defineCommand('manualOverride', {
+  numberOfKeys: 2,
+  lua: loadScript('manualOverride.lua'),
+});
+
 // Add TypeScript definitions for custom commands
 declare module 'ioredis' {
   interface RedisCmds {
-    callNext(panelKey: string): Promise<string | null>;
+    callNext(panelKey: string, interviewerId: string): Promise<string | null>;
     unparkToFront(queueKey: string, studentId: string): Promise<number>;
     reassignPanelRole(panelKey: string, newRole: string, newRound: string): Promise<number | null>; // returns 1 or null/false? Actually Lua returns true (1) or false (nil)
-    recordResultCascade(panelKey: string, nextRoundQueueKey: string, expectedStudentId: string, result: string): Promise<number | null>;
+    togglePause(panelKey: string): Promise<string>;
+    recordResultCascade(panelKey: string, nextRoundQueueKey: string, expectedStudentId: string, result: string, interviewerId: string): Promise<number | null>;
+    manualOverride(panelKey: string, queueKey: string, studentId: string, queueType: string): Promise<string>;
   }
 }
 
 export const queueService = {
-  async callNext(panelId: string): Promise<string | null> {
+  async callNext(panelId: string, interviewerId: string): Promise<string | null> {
     if (isTest) {
       const pKey = `panel:${panelId}`;
       const status = await redis.hget(pKey, 'status');
@@ -64,8 +76,44 @@ export const queueService = {
       }
       return null;
     }
-    const result = await (redis as any).callNext(`panel:${panelId}`);
+    const result = await (redis as any).callNext(`panel:${panelId}`, interviewerId);
     return typeof result === 'string' ? result : null;
+  },
+
+  async manualOverride(panelId: string, queueKey: string, studentId: string, queueType: 'waiting' | 'onhold'): Promise<string> {
+    if (isTest) {
+      const pKey = `panel:${panelId}`;
+      const status = await redis.hget(pKey, 'status');
+      if (status !== 'idle') return 'ERR_PANEL_BUSY';
+      
+      if (queueType === 'waiting') {
+        const score = await redis.zscore(queueKey, studentId);
+        if (!score) return 'ERR_STUDENT_NOT_WAITING';
+        await redis.zrem(queueKey, studentId);
+      } else {
+        const isMember = await redis.sismember(queueKey, studentId);
+        if (!isMember) return 'ERR_STUDENT_NOT_WAITING';
+        await redis.srem(queueKey, studentId);
+      }
+
+      await redis.hset(pKey, 'status', 'busy', 'currentStudentId', studentId);
+      return 'OK';
+    }
+    const result = await (redis as any).manualOverride(`panel:${panelId}`, queueKey, studentId, queueType);
+    return result;
+  },
+
+  async togglePause(panelId: string): Promise<string> {
+    if (isTest) {
+      const pKey = `panel:${panelId}`;
+      const status = await redis.hget(pKey, 'status');
+      if (status === 'busy') return 'busy';
+      const newStatus = status === 'paused' ? 'idle' : 'paused';
+      await redis.hset(pKey, 'status', newStatus);
+      return newStatus;
+    }
+    const result = await (redis as any).togglePause(`panel:${panelId}`);
+    return result;
   },
 
   async unparkToFront(role: string, round: string, studentId: string): Promise<void> {
@@ -77,12 +125,16 @@ export const queueService = {
     return !!result;
   },
 
-  async recordResultCascade(panelId: string, expectedStudentId: string, result: 'pass' | 'reject', nextRoundQueueKey: string | null): Promise<boolean> {
+  async recordResultCascade(panelId: string, expectedStudentId: string, result: 'pass' | 'reject', nextRoundQueueKey: string | null, interviewerId: string): Promise<boolean> {
     if (isTest) {
       const pKey = `panel:${panelId}`;
       const currentStudentId = await redis.hget(pKey, 'currentStudentId');
       if (currentStudentId !== expectedStudentId) return false;
       
+      if (interviewerId) {
+        await redis.sadd(`student:${expectedStudentId}:seenBy`, interviewerId);
+      }
+
       await redis.hset(pKey, 'status', 'idle');
       await redis.hdel(pKey, 'currentStudentId');
       
@@ -95,7 +147,8 @@ export const queueService = {
       `panel:${panelId}`,
       nextRoundQueueKey || '',
       expectedStudentId,
-      result
+      result,
+      interviewerId
     );
     return !!res;
   },

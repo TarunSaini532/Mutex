@@ -1,7 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('FATAL: JWT_SECRET environment variable is missing.');
+}
+
 export interface AuthPayload {
+  id?: string;
   role: 'spc' | 'coordinator' | 'student' | 'readonly' | 'interviewer';
   studentId?: string; // only for student
   panelId?: string; // for spc and interviewer
@@ -17,7 +23,7 @@ export const authMiddleware = (allowedRoles: string[]) => {
 
     const token = authHeader.split(' ')[1];
     try {
-      const payload = jwt.verify(token, process.env.JWT_SECRET || 'supersecret') as AuthPayload;
+      const payload = jwt.verify(token, JWT_SECRET) as AuthPayload;
       
       if (!allowedRoles.includes(payload.role)) {
         return res.status(403).json({ error: 'Forbidden: Insufficient role' });

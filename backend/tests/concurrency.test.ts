@@ -21,7 +21,7 @@ describe('Concurrency Harness (Layer 2)', () => {
     // Fire 5 callNext simultaneously
     const promises = [];
     for (let i = 1; i <= 5; i++) {
-      promises.push(queueService.callNext(`p${i}`));
+      promises.push(queueService.callNext(`p${i}`, 'interviewer1'));
     }
     
     const results = await Promise.all(promises);
@@ -50,7 +50,7 @@ describe('Concurrency Harness (Layer 2)', () => {
     // SPC spam taps the button 5 times
     const promises = [];
     for (let i = 0; i < 5; i++) {
-      promises.push(queueService.callNext('p1'));
+      promises.push(queueService.callNext('p1', 'interviewer1'));
     }
 
     const results = await Promise.all(promises);
@@ -95,7 +95,7 @@ describe('Concurrency Harness (Layer 2)', () => {
     
     // A pass result and a coordinator reassignment happen at the same time
     const promises = [
-      queueService.recordResultCascade('p1', 's1', 'pass', 'waiting:FullStack:2'),
+      queueService.recordResultCascade('p1', 's1', 'pass', 'waiting:FullStack:2', 'interviewer1'),
       queueService.reassignPanelRole('p1', 'Salesforce', '1')
     ];
     
@@ -120,5 +120,35 @@ describe('Concurrency Harness (Layer 2)', () => {
       expect(finalStatus.role).toBe('FullStack');
       expect(finalStatus.round).toBe('1');
     }
+  });
+
+  it('enforces anti-repeat constraint: an interviewer never receives a student they have already reviewed', async () => {
+    await queueService.initializePanel('p1', 'FullStack', '1');
+    await queueService.initializePanel('p2', 'FullStack', '2');
+    
+    // Add 2 students to round 1 queue
+    await queueService.addStudentToBack('FullStack', '1', 's1');
+    
+    // p1 calls next (interviewer 'int1')
+    const s1_assigned = await queueService.callNext('p1', 'int1');
+    expect(s1_assigned).toBe('s1'); 
+
+    // p1 records result pass for s1, cascading to round 2, interviewed by 'int1'
+    await queueService.recordResultCascade('p1', 's1', 'pass', 'waiting:FullStack:2', 'int1');
+
+    // Add another student to round 2 manually to test skip
+    await queueService.addStudentToBack('FullStack', '2', 's2'); 
+
+    // p2 calls next (interviewer 'int1')
+    // Round 2 queue has: s1 (passed from R1), s2 (added manually).
+    // Because s1 was already seen by 'int1', p2 should SKIP s1 and pull s2!
+    const s2_assigned = await queueService.callNext('p2', 'int1');
+    expect(s2_assigned).toBe('s2'); 
+    
+    await queueService.initializePanel('p3', 'FullStack', '2');
+    
+    // If we call next again with a DIFFERENT interviewer, s1 should be available
+    const s1_assigned_again = await queueService.callNext('p3', 'int2');
+    expect(s1_assigned_again).toBe('s1');
   });
 });

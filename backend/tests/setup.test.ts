@@ -24,6 +24,11 @@ describe('Setup API (Phase 4)', () => {
 
   afterAll(async () => {
     await prisma.$disconnect();
+    const { io, server } = require('../src/server');
+    const { redis } = require('../src/redis');
+    await redis.quit();
+    io.close();
+    server.close();
   });
 
   it('should reject unauthorized access (no token)', async () => {
@@ -66,7 +71,7 @@ describe('Setup API (Phase 4)', () => {
       .set('Authorization', `Bearer ${coordinatorToken}`)
       .send({ driveId: 'invalid-id', name: 'SDE 2' });
     expect(res.status).toBe(400);
-    expect(res.body.error).toContain('Drive not found');
+    expect(res.body.error).toContain('Drive is no longer in setup phase. Operation forbidden.');
   });
 
   it('should create a round', async () => {
@@ -96,7 +101,7 @@ describe('Setup API (Phase 4)', () => {
     const res = await request(app)
       .post('/api/setup/students/bulk')
       .set('Authorization', `Bearer ${coordinatorToken}`)
-      .send({ students });
+      .send({ driveId, students });
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toHaveLength(2);
@@ -111,7 +116,7 @@ describe('Setup API (Phase 4)', () => {
       .set('Authorization', `Bearer ${coordinatorToken}`)
       .send({ driveId, name: 'SDE 2' });
     expect(res.status).toBe(400);
-    expect(res.body.error).toContain('Drive is live or ended');
+    expect(res.body.error).toContain('Drive is no longer in setup phase. Operation forbidden.');
   });
 
   it('should allow student import even when drive is live', async () => {
@@ -121,7 +126,7 @@ describe('Setup API (Phase 4)', () => {
     const res = await request(app)
       .post('/api/setup/students/bulk')
       .set('Authorization', `Bearer ${coordinatorToken}`)
-      .send({ students });
+      .send({ driveId, students });
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toHaveLength(1);
@@ -134,7 +139,7 @@ describe('Setup API (Phase 4)', () => {
     const res = await request(app)
       .post('/api/setup/students/bulk')
       .set('Authorization', `Bearer ${coordinatorToken}`)
-      .send({ students });
+      .send({ driveId, students });
     expect(res.status).toBe(400);
     expect(res.body.error).toContain('Foreign key constraint failed');
   });

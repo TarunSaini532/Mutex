@@ -1,16 +1,23 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Rajdhani, IBM_Plex_Sans_Condensed, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
 import { SocketProvider } from "@/components/providers/SocketProvider";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const fontRajdhani = Rajdhani({
+  variable: "--font-rajdhani",
+  weight: ["300", "500", "700"],
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const fontPlex = IBM_Plex_Sans_Condensed({
+  variable: "--font-plex",
+  weight: ["300", "500", "700"],
+  subsets: ["latin"],
+});
+
+const fontMono = JetBrains_Mono({
+  variable: "--font-mono",
   subsets: ["latin"],
 });
 
@@ -27,7 +34,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${fontRajdhani.variable} ${fontPlex.variable} ${fontMono.variable} antialiased`}
       >
         <SocketProvider>
           {children}

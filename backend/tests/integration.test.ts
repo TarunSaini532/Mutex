@@ -32,6 +32,9 @@ describe('Action Service Integration (Layer 3) - Prisma', () => {
 
   afterAll(async () => {
     await redis.quit();
+    const { io, server } = require('../src/server');
+    io.close();
+    server.close();
   });
 
   describe('callNext rollback logic', () => {
@@ -51,7 +54,7 @@ describe('Action Service Integration (Layer 3) - Prisma', () => {
       (prisma.$transaction as jest.Mock).mockRejectedValue(new Error('Postgres connection down'));
 
       // 3. Execute
-      await expect(actionService.callNext('panel123', 'spc1')).rejects.toThrow('Database write failed during callNext');
+      await expect(actionService.callNext('panel123', 'int1', 'interviewer')).rejects.toThrow('Database write failed during callNext');
 
       // 4. Verify Redis Rollback
       const status = await queueService.getPanelStatus('panel123');

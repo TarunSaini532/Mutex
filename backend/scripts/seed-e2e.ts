@@ -32,24 +32,24 @@ async function main() {
   const coordHash = await bcrypt.hash('password123', 10);
   await prisma.staffUser.create({
     data: {
-      email: 'coord@test.com',
+      email: 'coord@chitkara.edu.in',
       passwordHash: coordHash,
       role: 'coordinator',
     }
   });
-  console.log('Created coordinator: coord@test.com / password123');
+  console.log('Created coordinator: coord@chitkara.edu.in / password123');
 
   // 3. Create SPC assigned to Panel A
   const spcHash = await bcrypt.hash('password123', 10);
   await prisma.staffUser.create({
     data: {
-      email: 'spc@test.com',
+      email: 'spc@chitkara.edu.in',
       passwordHash: spcHash,
       role: 'spc',
       assignedPanelId: techPanel?.id
     }
   });
-  console.log(`Created SPC: spc@test.com / password123 assigned to Panel A`);
+  console.log(`Created SPC: spc@chitkara.edu.in / password123 assigned to Panel A`);
   
   // Create a Role for Students
   const role = await prisma.role.create({

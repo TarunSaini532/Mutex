@@ -1,0 +1,24 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const auth_1 = require("../middleware/auth");
+const setup_controller_1 = require("../controllers/setup.controller");
+const router = (0, express_1.Router)();
+// Protect all setup routes with the coordinator role
+router.use((0, auth_1.authMiddleware)(['coordinator']));
+router.get('/drives/active', setup_controller_1.getActiveDrive);
+router.get('/drives', setup_controller_1.getAllDrives);
+router.post('/drives', setup_controller_1.createDrive);
+router.put('/drives/:id/status', setup_controller_1.updateDriveStatus);
+router.get('/drives/:id/results', setup_controller_1.getDriveResults);
+router.post('/roles', setup_controller_1.createRole);
+router.put('/roles/:id', setup_controller_1.updateRole);
+router.post('/rounds', setup_controller_1.createRound);
+router.put('/drives/:driveId/rounds', setup_controller_1.syncRounds);
+router.post('/panels', setup_controller_1.createPanel);
+router.put('/drives/:driveId/panels', setup_controller_1.syncPanels);
+router.post('/students/bulk', setup_controller_1.bulkImportStudents);
+router.post('/staff', setup_controller_1.createStaff);
+router.post('/interviewers/bulk', setup_controller_1.createInterviewersBulk);
+router.put('/drives/:driveId/panels/assignments', setup_controller_1.assignInterviewers);
+exports.default = router;

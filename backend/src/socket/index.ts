@@ -4,6 +4,11 @@ import { AuthPayload } from '../middleware/auth';
 import { prisma } from '../prisma';
 import { setSocketEmitters, actionService } from '../services/action.service';
 
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('FATAL: JWT_SECRET environment variable is missing.');
+}
+
 export const setupSockets = (io: Server) => {
   setSocketEmitters(
     (event: string, payload: any) => {
@@ -19,7 +24,7 @@ export const setupSockets = (io: Server) => {
     if (!token) return next(new Error('Authentication error'));
     
     try {
-      const payload = jwt.verify(token, process.env.JWT_SECRET || 'supersecret') as AuthPayload;
+      const payload = jwt.verify(token, JWT_SECRET) as AuthPayload;
       (socket as any).user = payload;
       next();
     } catch (err) {
@@ -38,15 +43,45 @@ export const setupSockets = (io: Server) => {
 
     socket.on('sync:full_state', async (callback) => {
       try {
+        const activeDrive = await prisma.drive.findFirst({
+          where: { driveStatus: { in: ['setup', 'live'] } },
+          orderBy: { date: 'desc' }
+        });
+        
         if (user.role === 'student') {
           const student = await prisma.student.findUnique({ 
             where: { id: user.studentId },
             include: { driveSummaries: true }
           });
           if (callback) callback({ success: true, data: student });
+        } else if (user.role === 'coordinator' || user.role === 'spc') {
+          const panels = await prisma.panel.findMany({ 
+            where: activeDrive ? { driveId: activeDrive.id } : { active: true },
+            include: { role: true, round: true, interviewer: true }
+          });
+          const students = await prisma.student.findMany({
+            where: activeDrive ? { role: { driveId: activeDrive.id } } : {},
+            include: { pendingDecisionByInterviewer: true }
+          });
+          if (callback) callback({ success: true, data: { panels, students } });
         } else {
-          const panels = await prisma.panel.findMany({ where: { active: true } });
-          if (callback) callback({ success: true, data: { panels } });
+          // Readonly / interviewer roles
+          const panels = await prisma.panel.findMany({ 
+            where: activeDrive ? { driveId: activeDrive.id } : { active: true },
+            include: { role: true, round: true }
+          });
+          // Strip currentStudentId and interviewer details to prevent leakage to public display
+          const safePanels = panels.map(p => ({
+            id: p.id,
+            label: p.label,
+            status: p.status,
+            roleId: p.roleId,
+            roundId: p.roundId,
+            active: p.active,
+            role: p.role,
+            round: p.round
+          }));
+          if (callback) callback({ success: true, data: { panels: safePanels } });
         }
       } catch (err: any) {
         if (callback) callback({ success: false, error: err.message });
@@ -54,7 +89,7 @@ export const setupSockets = (io: Server) => {
     });
 
     socket.on('panel:call_next', async ({ panelId }, callback) => {
-      if (user.role !== 'spc' && user.role !== 'coordinator') {
+      if (user.role !== 'interviewer' && user.role !== 'coordinator') {
         if (callback) return callback({ success: false, error: 'Forbidden' });
         return;
       }
@@ -71,7 +106,7 @@ export const setupSockets = (io: Server) => {
     });
 
     socket.on('panel:record_result', async ({ panelId, studentId, result, notes, rating, tags }, callback) => {
-      if (user.role !== 'spc' && user.role !== 'coordinator') {
+      if (user.role !== 'interviewer' && user.role !== 'coordinator') {
         if (callback) return callback({ success: false, error: 'Forbidden' });
         return;
       }

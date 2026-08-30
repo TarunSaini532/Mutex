@@ -72,12 +72,15 @@ model Interviewer {
   credentialHash String
   panels         Panel[]
   reviews        Review[]
+  pendingDecisions Student[] @relation("PendingDecisions")
 }
 
 model Student {
   id             String             @id @default(cuid())
   rollNo         String
   name           String
+  email          String?
+  supersetId     String?
   roleId         String
   role           Role               @relation(fields: [roleId], references: [id], onDelete: Restrict)
   currentRoundId String
@@ -86,7 +89,10 @@ model Student {
   oaStatus       String             @default("pending") // pending, completed, passed, failed
   currentPanelId String?
   currentPanel   Panel?             @relation(fields: [currentPanelId], references: [id], onDelete: SetNull)
+  panelJoinedAt  DateTime?
   holdReason     String?            // clash, hr_pending
+  pendingDecisionByInterviewerId String?
+  pendingDecisionByInterviewer   Interviewer? @relation("PendingDecisions", fields: [pendingDecisionByInterviewerId], references: [id], onDelete: SetNull)
   updatedAt      DateTime           @updatedAt
   createdAt      DateTime           @default(now())
   credential     StudentCredential?

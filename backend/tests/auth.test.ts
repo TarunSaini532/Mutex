@@ -14,11 +14,10 @@ describe('Auth Middleware', () => {
       json: jest.fn()
     };
     next = jest.fn();
-    process.env.JWT_SECRET = 'secret';
   });
 
   it('allows student to access their own data', () => {
-    const token = jwt.sign({ role: 'student', studentId: 'stu123' }, 'secret');
+    const token = jwt.sign({ role: 'student', studentId: 'stu123' }, 'supersecret');
     req.headers!.authorization = `Bearer ${token}`;
     req.params!.studentId = 'stu123';
 
@@ -29,7 +28,7 @@ describe('Auth Middleware', () => {
   });
 
   it('blocks student from accessing another student data via params', () => {
-    const token = jwt.sign({ role: 'student', studentId: 'stu123' }, 'secret');
+    const token = jwt.sign({ role: 'student', studentId: 'stu123' }, 'supersecret');
     req.headers!.authorization = `Bearer ${token}`;
     req.params!.studentId = 'stu456'; // Trying to access someone else
 
@@ -42,7 +41,7 @@ describe('Auth Middleware', () => {
   });
 
   it('blocks student from passing another studentId in body', () => {
-    const token = jwt.sign({ role: 'student', studentId: 'stu123' }, 'secret');
+    const token = jwt.sign({ role: 'student', studentId: 'stu123' }, 'supersecret');
     req.headers!.authorization = `Bearer ${token}`;
     req.body = { studentId: 'stu456' };
 
