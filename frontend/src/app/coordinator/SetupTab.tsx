@@ -1,92 +1,118 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { useAppStore } from '@/store';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle, AlertCircle, Database, Shield, LayoutGrid, Users, Play, ChevronRight, FileUp, Loader2 } from 'lucide-react';
+import { CheckCircle, AlertCircle, Database, Shield, LayoutGrid, Play, FileUp, Loader2 } from 'lucide-react';
 import { Modal } from '@/components/Modal';
 import Papa from 'papaparse';
 
-export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveStatus, initialDriveData }: { driveId?: string, driveStatus?: string, initialDriveData?: any }) {
+const PRESET_ROUNDS = ['Technical', 'HR', 'Managerial', 'Aptitude', 'Group Discussion'];
+
+interface EligibilityRecord {
+  roleId: string;
+  roundId: string | null;
+}
+
+interface RoleRecord {
+  id: string;
+  name: string;
+}
+
+interface RoundRecord {
+  id: string;
+  name: string;
+  roleId?: string;
+  isFinal: boolean;
+}
+
+interface PanelRecord {
+  id: string;
+  label: string;
+  roundId: string | null;
+  interviewerId?: string | null;
+}
+
+interface InterviewerRecord {
+  id: string;
+  name: string;
+  company: string;
+  eligibilities?: EligibilityRecord[];
+}
+
+export interface InitialDriveData {
+  id: string;
+  driveStatus: string;
+  _count?: { roles: number; rounds: number; panels: number; interviewers: number; students: number };
+  roles?: RoleRecord[];
+  rounds?: RoundRecord[];
+  panels?: PanelRecord[];
+  interviewers?: InterviewerRecord[];
+}
+
+function computeInitialStep(active?: InitialDriveData): number {
+  if (!active) return 0;
+  if (active.driveStatus === 'live' || active.driveStatus === 'ended') return 7;
+  if ((active._count?.students ?? 0) > 0 || (active._count?.interviewers ?? 0) > 0) return 6;
+  if ((active._count?.panels ?? 0) > 0) return 5;
+  if ((active._count?.rounds ?? 0) > 0) return 4;
+  if ((active._count?.roles ?? 0) > 0) return 3;
+  return 2;
+}
+
+export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveStatus, initialDriveData }: { driveId?: string; driveStatus?: string; initialDriveData?: InitialDriveData }) {
   const { auth } = useAppStore();
-  const [currentStep, setCurrentStep] = useState(0);
-  const [allDrives, setAllDrives] = useState<any[]>([]);
-  const [driveId, setDriveId] = useState(() => propDriveId || '');
-  const [driveStatus, setDriveStatus] = useState<string>(() => propDriveStatus || 'setup');
+  const [currentStep, setCurrentStep] = useState(() => computeInitialStep(initialDriveData));
+  const [driveId, setDriveId] = useState(() => initialDriveData?.id || propDriveId || '');
+  const [driveStatus, setDriveStatus] = useState<string>(() => initialDriveData?.driveStatus || propDriveStatus || 'setup');
 
   const [showStartNewModal, setShowStartNewModal] = useState(false);
-  
   const [showEndDriveModal, setShowEndDriveModal] = useState(false);
   const [isEndingDrive, setIsEndingDrive] = useState(false);
   const [endDriveError, setEndDriveError] = useState('');
   const [endDriveConfirmationText, setEndDriveConfirmationText] = useState('');
 
-  const isReadOnly = driveStatus === 'live' || driveStatus === 'ended';
-
-  useEffect(() => {
-    if (initialDriveData) {
-      const active = initialDriveData;
-      setDriveId(active.id);
-      setDriveStatus(active.driveStatus);
-      if (active._count) setStats(active._count);
-      
-      if (active.roles && active.roles.length > 0) {
-        setRoleId(active.roles[0].id);
-        setRoleName(active.roles[0].name);
-      }
-      if (active.rounds && active.rounds.length > 0) {
-        setRoundsConfig(active.rounds.map((r: any) => ({ 
-          name: r.name, 
-          isFinal: r.isFinal, 
-          panelCount: active.panels ? active.panels.filter((p: any) => p.roundId === r.id).length || 1 : 1 
-        })));
-        setCreatedRounds(active.rounds);
-      }
-      if (active.panels && active.panels.length > 0) {
-        setPanelsConfig(active.panels.map((p: any) => ({ label: p.label, roundId: p.roundId })));
-        setCreatedPanels(active.panels);
-      }
-
-      if (active.driveStatus === 'live') {
-        setCurrentStep(6); // System is live, jump to End Drive controls
-      } else if (active.driveStatus === 'setup') {
-        if (active._count?.students > 0 || active._count?.interviewers > 0) setCurrentStep(6);
-        else if (active._count?.panels > 0) setCurrentStep(5);
-        else if (active._count?.rounds > 0) setCurrentStep(4);
-        else if (active._count?.roles > 0) setCurrentStep(3);
-        else setCurrentStep(2); // Jump to Step 2 if drive exists but no role
-      }
-    } else {
-      // Should not be reached with new routing, but safe fallback
-      setCurrentStep(0);
-    }
-  }, [initialDriveData]);
-
-  // Remove localstorage persistence since it's now in the URL
-
   // Form States
-  const [roleName, setRoleName] = useState('Software Engineer');
-  const [panel1Label, setPanel1Label] = useState('Tech Panel 1');
-  const [panel2Label, setPanel2Label] = useState('HR Panel 1');
+  const [roleName, setRoleName] = useState(() => initialDriveData?.roles?.[0]?.name || 'Software Engineer');
 
   // Server Entities
-  const [roleId, setRoleId] = useState('');
-  
-  // Dynamic Rounds
-  const [roundsConfig, setRoundsConfig] = useState<{name: string, isFinal: boolean, panelCount: number}[]>([
-    { name: 'Technical', isFinal: false, panelCount: 1 },
-    { name: 'HR', isFinal: true, panelCount: 1 }
-  ]);
-  const [createdRounds, setCreatedRounds] = useState<{id: string, name: string}[]>([]);
-  
-  // Dynamic Panels
-  const [panelsConfig, setPanelsConfig] = useState<{label: string}[]>([]);
-  const [createdPanels, setCreatedPanels] = useState<{id: string, label: string}[]>([]);
-  
-  // Stats for sidebar
-  const [stats, setStats] = useState({ roles: 0, rounds: 0, panels: 0, interviewers: 0, students: 0 });
+  const [roleId, setRoleId] = useState(() => initialDriveData?.roles?.[0]?.id || '');
 
-  const [logs, setLogs] = useState<{message: string, type: 'success' | 'error'}[]>([]);
+  // Dynamic Rounds & Panels
+  const [roundsConfig, setRoundsConfig] = useState<{ name: string; isFinal: boolean; panelCount: number }[]>(() => {
+    if (!initialDriveData?.rounds?.length) return [];
+    return initialDriveData.rounds.map((r) => ({
+      name: r.name,
+      isFinal: r.isFinal,
+      panelCount: initialDriveData.panels ? initialDriveData.panels.filter((p) => p.roundId === r.id).length || 1 : 1,
+    }));
+  });
+  const [createdRounds, setCreatedRounds] = useState<{ id: string; name: string; roleId?: string }[]>(() => initialDriveData?.rounds || []);
+  const [createdPanels, setCreatedPanels] = useState<{ id: string; label: string; roundId: string }[]>(() => {
+    if (!initialDriveData?.panels?.length) return [];
+    return initialDriveData.panels
+      .filter((p): p is { id: string; label: string; roundId: string } => typeof p.roundId === 'string' && p.roundId.length > 0)
+      .map((p) => ({ id: p.id, label: p.label, roundId: p.roundId }));
+  });
+
+  // Stats for sidebar
+  const [stats, setStats] = useState(() => initialDriveData?._count || { roles: 0, rounds: 0, panels: 0, interviewers: 0, students: 0 });
+  const [logs, setLogs] = useState<{ message: string; type: 'success' | 'error' }[]>([]);
+
+  const [intCsvText, setIntCsvText] = useState('name,company,password,eligibleRoles\nTechInt,TechCorp,password123,Software Engineer\nHRInt,HRCorp,password123,Software Engineer');
+  const [stuCsvText, setStuCsvText] = useState('rollNo,name\n21BCS100,Alice\n21BCS101,Bob');
+  const [createdInterviewers, setCreatedInterviewers] = useState<InterviewerRecord[]>(() => initialDriveData?.interviewers || []);
+  const [assignments, setAssignments] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    initialDriveData?.panels?.forEach((p) => {
+      if (p.interviewerId) initial[p.id] = p.interviewerId;
+    });
+    return initial;
+  });
+  const [managingExceptionsFor, setManagingExceptionsFor] = useState<string | null>(null);
+  const [editingRoundIds, setEditingRoundIds] = useState<string[]>([]);
+
+  const isReadOnly = driveStatus === 'live' || driveStatus === 'ended';
 
   const addLog = (msg: string, type: 'success' | 'error') => {
     setLogs(prev => [...prev, { message: msg, type }]);
@@ -97,8 +123,16 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
     'Authorization': `Bearer ${auth.token}`
   });
 
+  const maxRequiredInterviewers = useMemo(() => {
+    let max = 0;
+    roundsConfig.forEach(r => {
+      if (r.panelCount > max) max = r.panelCount;
+    });
+    return max;
+  }, [roundsConfig]);
+
   const maxAllowedStep = useMemo(() => {
-    if (driveStatus === 'live' || driveStatus === 'ended') return 6;
+    if (driveStatus === 'live' || driveStatus === 'ended') return 7;
     if (stats.students > 0 || stats.interviewers > 0) return 6;
     if (stats.panels > 0) return 5;
     if (stats.rounds > 0) return 4;
@@ -123,10 +157,11 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
     setDriveId('');
     setDriveStatus('setup');
     setRoleId('');
-    setRoundsConfig([{ name: 'Technical', isFinal: false, panelCount: 1 }, { name: 'HR', isFinal: true, panelCount: 1 }]);
+    setRoundsConfig([]);
     setCreatedRounds([]);
-    setPanelsConfig([]);
     setCreatedPanels([]);
+    setCreatedInterviewers([]);
+    setAssignments({});
     setStats({ roles: 0, rounds: 0, panels: 0, interviewers: 0, students: 0 });
     setCurrentStep(1);
     setShowStartNewModal(false);
@@ -135,7 +170,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
   // Steps Logic
   const createDrive = async () => {
     try {
-      const res = await fetch('http://localhost:3001/api/setup/drives', {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({ date: new Date().toISOString() })
@@ -148,14 +183,14 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       } else {
         addLog(data.error, 'error');
       }
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const createRole = async () => {
     const isUpdate = stats.roles > 0 && roleId;
     if (isUpdate && !window.confirm('You are updating an existing role. Proceed?')) return;
     try {
-      const res = await fetch(`http://localhost:3001/api/setup/roles${isUpdate ? `/${roleId}` : ''}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/roles${isUpdate ? `/${roleId}` : ''}`, {
         method: isUpdate ? 'PUT' : 'POST',
         headers: getHeaders(),
         body: JSON.stringify({ driveId, name: roleName })
@@ -167,31 +202,35 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         addLog(`Role ${isUpdate ? 'Updated' : 'Created'}: ${data.data.name}`, 'success');
         setCurrentStep(3);
       } else addLog(data.error, 'error');
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const createRounds = async () => {
     const isUpdate = stats.rounds > 0;
     if (isUpdate && !window.confirm('Warning: You are rewriting rounds. Existing panels may be orphaned. Proceed?')) return;
 
-    const finalCount = roundsConfig.filter(r => r.isFinal).length;
-    if (finalCount !== 1) {
-      return addLog('You must designate exactly one round as the Final Round.', 'error');
+    if (roundsConfig.length === 0) {
+      return addLog('You must create at least one round.', 'error');
     }
+
+    const updatedRoundsConfig = roundsConfig.map((r, i) => ({
+      ...r,
+      isFinal: i === roundsConfig.length - 1
+    }));
+
     try {
-      const res = await fetch(`http://localhost:3001/api/setup/drives/${driveId}/rounds`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives/${driveId}/rounds`, {
         method: 'PUT', headers: getHeaders(),
-        body: JSON.stringify({ roleId, rounds: roundsConfig })
+        body: JSON.stringify({ roleId, rounds: updatedRoundsConfig })
       });
       const data = await res.json();
       if (!data.success) return addLog(data.error, 'error');
-      
+
       setCreatedRounds(data.data);
-      // Removed setPanelsConfig(...) since we no longer use panelsConfig as an array of labels
       setStats(s => ({ ...s, rounds: data.data.length }));
       addLog(`${isUpdate ? 'Updated' : 'Provisioned'} ${data.data.length} Rounds`, 'success');
       setCurrentStep(4);
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const createPanels = async () => {
@@ -200,14 +239,12 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
     try {
       const generatedPanels = [];
       for (let i = 0; i < roundsConfig.length; i++) {
-        // Match by name rather than index to prevent staleness if user navigates via sidebar without syncing
-        const roundId = createdRounds.find((r: any) => r.name === roundsConfig[i].name)?.id;
+        const roundId = createdRounds.find((r) => r.name === roundsConfig[i].name)?.id;
         const count = roundsConfig[i].panelCount || 1;
-        
+
         if (!roundId) {
-          // If they added a new round but bypassed the createRounds step, we can't create panels for it
           console.warn(`Round ${roundsConfig[i].name} has no backend ID. Skipping panel generation.`);
-          continue; 
+          continue;
         }
 
         for (let j = 0; j < count; j++) {
@@ -215,24 +252,76 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         }
       }
 
-      const res = await fetch(`http://localhost:3001/api/setup/drives/${driveId}/panels`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives/${driveId}/panels`, {
         method: 'PUT', headers: getHeaders(),
         body: JSON.stringify({ roleId, panels: generatedPanels })
       });
       const data = await res.json();
       if (!data.success) return addLog(data.error, 'error');
-      
-      setCreatedPanels(data.data);
+
+      const validCreated = (data.data as PanelRecord[])
+        .filter((p): p is { id: string; label: string; roundId: string } => typeof p.roundId === 'string' && p.roundId.length > 0)
+        .map((p) => ({ id: p.id, label: p.label, roundId: p.roundId }));
+      setCreatedPanels(validCreated);
       setStats(s => ({ ...s, panels: data.data.length }));
       addLog(`${isUpdate ? 'Updated' : 'Provisioned'} Panels successfully`, 'success');
       setCurrentStep(5);
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
-  const [intCsvText, setIntCsvText] = useState('name,company,password\nTechInt,TechCorp,password123\nHRInt,HRCorp,password123');
-  const [stuCsvText, setStuCsvText] = useState('rollNo,name\n21BCS100,Alice\n21BCS101,Bob');
-  const [createdInterviewers, setCreatedInterviewers] = useState<any[]>([]);
-  const [assignments, setAssignments] = useState<Record<string, string>>({}); // panelId -> interviewerId
+  const saveExceptions = async () => {
+    if (!managingExceptionsFor) return;
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives/${driveId}/interviewers/${managingExceptionsFor}/eligibility`, {
+        method: 'PUT', headers: getHeaders(),
+        body: JSON.stringify({ roleId, roundIds: editingRoundIds })
+      });
+      const data = await res.json();
+      if (data.success) {
+        addLog('Successfully updated interviewer exceptions', 'success');
+        setCreatedInterviewers(prev => prev.map(inv => {
+          if (inv.id !== managingExceptionsFor) return inv;
+          const newEligibilities = inv.eligibilities?.filter((e) => e.roleId !== roleId) || [];
+          if (editingRoundIds.length === 0) {
+            newEligibilities.push({ roleId, roundId: null });
+          } else {
+            editingRoundIds.forEach(rId => newEligibilities.push({ roleId, roundId: rId }));
+          }
+          return { ...inv, eligibilities: newEligibilities };
+        }));
+        setManagingExceptionsFor(null);
+      } else {
+        addLog(data.error, 'error');
+      }
+    } catch (e: unknown) {
+      addLog(e instanceof Error ? e.message : 'Request failed', 'error');
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, setter: (val: string) => void) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.csv')) {
+      return addLog('Please select a valid .csv file.', 'error');
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target?.result as string;
+      if (!text || text.trim() === '') {
+        return addLog('The selected CSV file is empty or unreadable.', 'error');
+      }
+      setter(text);
+      addLog(`Loaded ${file.name}`, 'success');
+    };
+    reader.onerror = () => {
+      addLog('Error reading file.', 'error');
+    };
+    reader.readAsText(file);
+
+    e.target.value = '';
+  };
 
   const importData = async () => {
     if ((stats.students > 0 || stats.interviewers > 0) && !window.confirm('Warning: Data has already been imported. Proceeding will append this data to the existing setup. Proceed?')) {
@@ -240,17 +329,16 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
     }
     try {
       // Parse Interviewers
-      const intParsed = Papa.parse(intCsvText, { header: true, skipEmptyLines: true }).data as any[];
-      const interviewersToImport = intParsed.map(i => {
-        return {
-          driveId,
-          name: i.name,
-          company: i.company,
-          password: i.password
-        };
-      });
+      const intParsed = Papa.parse<Record<string, string>>(intCsvText, { header: true, skipEmptyLines: true }).data;
+      const interviewersToImport = intParsed.map((i) => ({
+        driveId,
+        name: i.name,
+        company: i.company,
+        password: i.password,
+        eligibleRoles: i.eligibleRoles,
+      }));
 
-      const resInt = await fetch('http://localhost:3001/api/setup/interviewers/bulk', {
+      const resInt = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/interviewers/bulk`, {
         method: 'POST', headers: getHeaders(), body: JSON.stringify({ driveId, interviewers: interviewersToImport })
       });
       const dataInt = await resInt.json();
@@ -261,8 +349,8 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       } else return addLog(dataInt.error, 'error');
 
       // Parse Students
-      const stuParsed = Papa.parse(stuCsvText, { header: true, skipEmptyLines: true }).data as any[];
-      const studentsToImport = stuParsed.map(s => {
+      const stuParsed = Papa.parse<Record<string, string>>(stuCsvText, { header: true, skipEmptyLines: true }).data;
+      const studentsToImport = stuParsed.map((s) => {
         const email = s.email || s.Email || null;
         if (email && !email.includes('@')) {
           addLog(`Warning: Invalid email format for ${s.rollNo}: ${email}`, 'error');
@@ -277,7 +365,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         };
       });
 
-      const resStu = await fetch('http://localhost:3001/api/setup/students/bulk', {
+      const resStu = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/students/bulk`, {
         method: 'POST', headers: getHeaders(), body: JSON.stringify({ driveId, students: studentsToImport })
       });
       const dataStu = await resStu.json();
@@ -287,7 +375,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         setCurrentStep(6);
       } else return addLog(dataStu.error, 'error');
 
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const saveAssignments = async () => {
@@ -295,7 +383,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       const payload = Object.entries(assignments).map(([panelId, interviewerId]) => ({
         panelId, interviewerId
       }));
-      const res = await fetch(`http://localhost:3001/api/setup/drives/${driveId}/panels/assignments`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives/${driveId}/panels/assignments`, {
         method: 'PUT', headers: getHeaders(), body: JSON.stringify({ assignments: payload })
       });
       const data = await res.json();
@@ -303,12 +391,12 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         addLog('Saved interviewer assignments', 'success');
         advance(7);
       } else addLog(data.error, 'error');
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const startDrive = async () => {
     try {
-      const res = await fetch(`http://localhost:3001/api/setup/drives/${driveId}/status`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives/${driveId}/status`, {
         method: 'PUT', headers: getHeaders(), body: JSON.stringify({ driveStatus: 'live' })
       });
       const data = await res.json();
@@ -316,26 +404,26 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         addLog(`Drive is now LIVE`, 'success');
         setDriveStatus('live');
       } else addLog(data.error, 'error');
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const confirmEndDrive = async () => {
     if (endDriveConfirmationText !== 'END DRIVE') return;
     setIsEndingDrive(true);
     setEndDriveError('');
-    
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
 
     try {
-      const res = await fetch(`http://localhost:3001/api/setup/drives/${driveId}/status`, {
-        method: 'PUT', 
-        headers: getHeaders(), 
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives/${driveId}/status`, {
+        method: 'PUT',
+        headers: getHeaders(),
         body: JSON.stringify({ driveStatus: 'ended' }),
         signal: controller.signal
       });
       clearTimeout(timeoutId);
-      
+
       const data = await res.json();
       if (data.success) {
         addLog(`Drive is now ENDED (Holds auto-rejected, Summary generation started)`, 'success');
@@ -345,14 +433,15 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         setEndDriveError(data.error || 'Failed to end drive.');
         addLog(data.error, 'error');
       }
-    } catch (e: any) { 
+    } catch (e: unknown) {
       clearTimeout(timeoutId);
-      if (e.name === 'AbortError') {
+      if (e instanceof Error && e.name === 'AbortError') {
         setEndDriveError('Request timed out after 15 seconds.');
         addLog('Request timed out', 'error');
       } else {
-        setEndDriveError(e.message || 'Network error occurred.');
-        addLog(e.message, 'error'); 
+        const msg = e instanceof Error ? e.message : 'Network error occurred.';
+        setEndDriveError(msg);
+        addLog(msg, 'error');
       }
     } finally {
       setIsEndingDrive(false);
@@ -362,11 +451,10 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
   if (driveStatus === 'live') {
     return (
       <div className="max-w-6xl mx-auto p-6">
-        <LiveAdditionsPanel 
-          driveId={driveId} 
-          roles={[{ id: roleId, name: roleName }]} 
-          rounds={createdRounds} 
-          panels={createdPanels}
+        <LiveAdditionsPanel
+          driveId={driveId}
+          roles={[{ id: roleId, name: roleName }]}
+          rounds={createdRounds}
           addLog={addLog}
           getHeaders={getHeaders}
           refreshState={() => window.location.reload()}
@@ -389,7 +477,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
             <li className="flex justify-between"><span className="text-zinc-500">Students</span> <span className="text-white">{stats.students}</span></li>
           </ul>
         </div>
-        
+
         <div className="space-y-1">
           {[
             { step: 1, label: 'Initialization' },
@@ -397,7 +485,8 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
             { step: 3, label: 'Rounds Setup' },
             { step: 4, label: 'Panel Assignment' },
             { step: 5, label: 'Data Import' },
-            { step: 6, label: 'Launch' },
+            { step: 6, label: 'Assignments' },
+            { step: 7, label: 'Launch' },
           ].map(s => (
             <div key={s.step} onClick={() => handleStepClick(s.step)} className={`px-4 py-3 rounded flex items-center gap-3 transition-colors ${stepIsClickable(s.step) ? 'cursor-pointer hover:bg-white/5' : ''} ${currentStep === s.step ? 'bg-[#06B6D4]/10 text-[#06B6D4] border border-[#06B6D4]/30' : currentStep > s.step ? 'text-emerald-400' : 'text-zinc-600'}`}>
               {currentStep > s.step ? <CheckCircle size={16} /> : <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center text-[10px] ${currentStep === s.step ? 'border-[#06B6D4]' : 'border-zinc-700'}`}>{s.step}</div>}
@@ -416,12 +505,12 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
 
         <div className="bg-black/40 backdrop-blur-xl border border-white/5 rounded-lg p-6 shadow-xl relative min-h-[400px]">
           <AnimatePresence mode="wait">
-            
+
             {/* Step 1 */}
             {currentStep === 1 && (
               <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
                 <h3 className="text-xl text-white font-medium mb-4 flex items-center gap-2"><Database className="text-[#06B6D4]" /> Initialize Drive</h3>
-                <p className="text-zinc-400 text-sm mb-6">Create a new isolated drive environment for today's placement sessions.</p>
+                <p className="text-zinc-400 text-sm mb-6">Create a new isolated drive environment for today&apos;s placement sessions.</p>
                 {!isReadOnly && <button data-testid="btn-create-drive" onClick={createDrive} className="btn-primary">Create New Drive Instance</button>}
               </motion.div>
             )}
@@ -451,14 +540,36 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
             {currentStep === 3 && (
               <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
                 <h3 className="text-xl text-white font-medium mb-4 flex items-center gap-2"><LayoutGrid className="text-[#06B6D4]" /> Rounds Setup</h3>
-                <p className="text-zinc-400 text-sm mb-6">Configure the rounds for this drive. The last round must be marked as final.</p>
+                <p className="text-zinc-400 text-sm mb-6">Configure the rounds for this drive. The last round is automatically the final round.</p>
+
+                {!isReadOnly && (
+                  <div className="flex gap-2 flex-wrap mb-6">
+                    <span className="text-xs text-zinc-500 flex items-center mr-2">Presets:</span>
+                    {PRESET_ROUNDS.map(preset => (
+                      <button
+                        key={preset}
+                        onClick={() => {
+                          let finalName = preset;
+                          let counter = 2;
+                          while (roundsConfig.some(r => r.name === finalName)) {
+                            finalName = `${preset} ${counter}`;
+                            counter++;
+                          }
+                          setRoundsConfig([...roundsConfig, { name: finalName, isFinal: false, panelCount: 1 }]);
+                        }}
+                        className="text-[10px] uppercase font-mono tracking-wider bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1.5 rounded border border-zinc-700 transition-colors"
+                      >
+                        + {preset}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="space-y-3 max-w-lg">
                   {roundsConfig.map((rc, i) => (
                     <div key={i} className="flex gap-4 items-center">
                       <input disabled={isReadOnly} type="text" value={rc.name} onChange={e => { const newR = [...roundsConfig]; newR[i].name = e.target.value; setRoundsConfig(newR); }} className="input-field flex-1 disabled:opacity-50" placeholder="Round Name" />
-                      <label className="flex items-center gap-2 text-zinc-300 text-sm shrink-0">
-                        <input disabled={isReadOnly} type="radio" name="finalRound" checked={rc.isFinal} onChange={() => { const newR = roundsConfig.map((r, idx) => ({ ...r, isFinal: idx === i })); setRoundsConfig(newR); }} /> Final Round
-                      </label>
+                      {i === roundsConfig.length - 1 && <span className="text-[10px] uppercase font-mono text-emerald-400 bg-emerald-400/10 px-2 py-1 rounded shrink-0">Final Round</span>}
                       {!isReadOnly && <button onClick={() => setRoundsConfig(roundsConfig.filter((_, idx) => idx !== i))} className="text-red-500 text-xs shrink-0 uppercase tracking-widest font-mono">Remove</button>}
                     </div>
                   ))}
@@ -487,7 +598,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
                 <div className="space-y-4 max-w-lg">
                   {createdRounds.map((r, i) => (
                     <div key={r.id} className="space-y-1">
-                      <label className="text-xs text-zinc-500 font-mono">Round {i+1}: {r.name} (Panels count)</label>
+                      <label className="text-xs text-zinc-500 font-mono">Round {i + 1}: {r.name} (Panels count)</label>
                       <input disabled={isReadOnly} type="number" min="1" value={roundsConfig[i]?.panelCount || 1} onChange={e => { const newR = [...roundsConfig]; newR[i].panelCount = parseInt(e.target.value, 10) || 1; setRoundsConfig(newR); }} className="input-field w-full disabled:opacity-50" placeholder="1" />
                     </div>
                   ))}
@@ -512,14 +623,19 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
               <motion.div key="step5" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
                 <h3 className="text-xl text-white font-medium flex items-center gap-2"><FileUp className="text-[#06B6D4]" /> Bulk Data Import (CSV)</h3>
                 <p className="text-zinc-400 text-sm">Paste CSV data below. Interviewers will automatically map to the panels you named above.</p>
-                
+
                 <div className="grid grid-cols-2 gap-6">
                   <div className="space-y-2">
-                    <label className="text-xs text-zinc-400 uppercase tracking-widest font-mono">Interviewers CSV (name,company,password,panel)</label>
+                    <label className="text-xs text-zinc-400 uppercase tracking-widest font-mono block mb-1">Interviewers CSV (name,company,password,eligibleRoles)</label>
+                    <p className="text-[10px] text-zinc-500 mb-2 font-mono leading-tight">
+                      eligibleRoles = job role(s) this interviewer can evaluate (e.g. &apos;Software Engineer&apos;), not round names. All rounds under a role are included by default — restrict specific rounds afterward in Step 6&apos;s Exception Overrides.
+                    </p>
+                    <input type="file" accept=".csv" disabled={isReadOnly} className="block w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-zinc-800 file:text-[#06B6D4] hover:file:bg-zinc-700 transition-colors mb-2" onChange={(e) => handleFileUpload(e, setIntCsvText)} />
                     <textarea disabled={isReadOnly} data-testid="input-interviewers" value={intCsvText} onChange={e => setIntCsvText(e.target.value)} className="input-field w-full h-48 font-mono text-xs whitespace-pre disabled:opacity-50" />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-xs text-zinc-400 uppercase tracking-widest font-mono">Students CSV (rollNo,name)</label>
+                    <label className="text-xs text-zinc-400 uppercase tracking-widest font-mono block mb-1">Students CSV (rollNo,name)</label>
+                    <input type="file" accept=".csv" disabled={isReadOnly} className="block w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-zinc-800 file:text-[#06B6D4] hover:file:bg-zinc-700 transition-colors mb-2" onChange={(e) => handleFileUpload(e, setStuCsvText)} />
                     <textarea disabled={isReadOnly} data-testid="input-students" value={stuCsvText} onChange={e => setStuCsvText(e.target.value)} className="input-field w-full h-48 font-mono text-xs whitespace-pre disabled:opacity-50" />
                   </div>
                 </div>
@@ -533,52 +649,190 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
               <motion.div key="step6" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
                 <h3 className="text-xl text-white font-medium flex items-center gap-2"><LayoutGrid className="text-[#06B6D4]" /> Visual Interviewer Assignment</h3>
                 <p className="text-zinc-400 text-sm mb-4">Assign imported interviewers to panels. You must map each panel to an interviewer before going live.</p>
-                <div className="space-y-8 max-h-[60vh] overflow-y-auto pr-4">
-                  {createdRounds.map((round, rIndex) => {
-                    const roundPanels = createdPanels.filter(p => p.roundId === round.id);
-                    return (
-                      <div key={round.id} className="space-y-3 bg-white/5 p-4 rounded border border-white/10">
-                        <h4 className="text-white font-medium text-lg">Round {rIndex + 1}: {round.name}</h4>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {roundPanels.map((panel, pIndex) => (
-                            <div key={panel.id} className="space-y-2">
-                              <label className="text-xs text-zinc-400 font-mono block">{panel.label}</label>
-                              <div className="flex flex-col gap-2">
-                                <select 
-                                  value={assignments[panel.id] || ''} 
-                                  onChange={e => setAssignments({ ...assignments, [panel.id]: e.target.value })}
-                                  className="w-full bg-black/40 border border-white/10 rounded p-2 text-white focus:border-[#06B6D4] focus:outline-none"
-                                >
-                                  <option value="">Select Interviewer...</option>
-                                  {createdInterviewers.map(inv => (
-                                    <option key={inv.id} value={inv.id}>{inv.name} ({inv.company})</option>
-                                  ))}
-                                </select>
-                                {rIndex > 0 && (
-                                  <button 
-                                    onClick={() => {
+
+                <div className="bg-zinc-900/80 border border-zinc-800 p-4 rounded-lg mb-6">
+                  <p className="text-sm text-zinc-300">
+                    <span className="text-emerald-400 font-bold">Requirement:</span> This drive requires at least <strong className="text-white">{maxRequiredInterviewers} distinct interviewers</strong> (based on your largest round).
+                  </p>
+                  {createdInterviewers.length < maxRequiredInterviewers && (
+                    <div className="mt-3 p-3 bg-red-500/10 border border-red-500/20 rounded flex items-start gap-3">
+                      <AlertCircle className="text-red-400 shrink-0" size={18} />
+                      <p className="text-xs text-red-400 leading-relaxed">
+                        You have only imported {createdInterviewers.length} interviewers. Please go back to Step 5 and import more interviewers before continuing.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {createdInterviewers.length >= maxRequiredInterviewers && (
+                  <>
+                    <div className="space-y-8 max-h-[60vh] overflow-y-auto pr-4">
+                      {createdRounds.map((round, rIndex) => {
+                        const roundPanels = createdPanels.filter(p => p.roundId === round.id);
+                        return (
+                          <div key={round.id} className="space-y-3 bg-white/5 p-4 rounded border border-white/10">
+                            <h4 className="text-white font-medium text-lg">Round {rIndex + 1}: {round.name}</h4>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {roundPanels.map((panel, pIndex) => (
+                                <div key={panel.id} className="space-y-2">
+                                  <label className="text-xs text-zinc-400 font-mono block">{panel.label}</label>
+                                  <div className="flex flex-col gap-2">
+                                    <select
+                                      value={assignments[panel.id] || ''}
+                                      onChange={e => setAssignments({ ...assignments, [panel.id]: e.target.value })}
+                                      className="w-full bg-black/40 border border-white/10 rounded p-2 text-white focus:border-[#06B6D4] focus:outline-none"
+                                    >
+                                      <option value="">Select Interviewer...</option>
+                                      {createdInterviewers.map(inv => {
+                                        // Check if this interviewer is already assigned to ANOTHER panel in the SAME round
+                                        const isAssignedToOtherPanelInRound = roundPanels.some(rp => rp.id !== panel.id && assignments[rp.id] === inv.id);
+
+                                        // Check eligibility for this role and round
+                                        const isEligible = inv.eligibilities?.some((e) =>
+                                          e.roleId === roleId && (e.roundId === null || e.roundId === round.id)
+                                        ) ?? true; // fallback to true if no eligibilities array (legacy data)
+
+                                        const isDisabled = isAssignedToOtherPanelInRound || !isEligible;
+                                        let reason = '';
+                                        if (!isEligible) reason = '(Not eligible for this round)';
+                                        else if (isAssignedToOtherPanelInRound) reason = '(Already assigned in this round)';
+
+                                        return (
+                                          <option key={inv.id} value={inv.id} disabled={isDisabled}>
+                                            {inv.name} ({inv.company}) {reason}
+                                          </option>
+                                        );
+                                      })}
+                                    </select>
+                                    {rIndex > 0 && (() => {
                                       // Find previous round's equivalent panel by index
                                       const prevRound = createdRounds[rIndex - 1];
                                       const prevRoundPanels = createdPanels.filter(p => p.roundId === prevRound.id);
                                       const prevPanel = prevRoundPanels[pIndex];
+
+                                      let prevInterviewerId = '';
+                                      let isPrevInterviewerEligible = false;
+
                                       if (prevPanel && assignments[prevPanel.id]) {
-                                        setAssignments({ ...assignments, [panel.id]: assignments[prevPanel.id] });
+                                        prevInterviewerId = assignments[prevPanel.id];
+                                        const prevInv = createdInterviewers.find(i => i.id === prevInterviewerId);
+                                        isPrevInterviewerEligible = prevInv?.eligibilities?.some((e) =>
+                                          e.roleId === roleId && (e.roundId === null || e.roundId === round.id)
+                                        ) ?? true;
                                       }
-                                    }}
-                                    className="text-xs text-[#06B6D4] text-left hover:underline"
-                                  >
-                                    Same as Round {rIndex}, Panel {pIndex + 1}
-                                  </button>
+
+                                      if (prevPanel && prevInterviewerId) {
+                                        return (
+                                          <button
+                                            disabled={!isPrevInterviewerEligible}
+                                            onClick={() => {
+                                              if (isPrevInterviewerEligible) {
+                                                setAssignments({ ...assignments, [panel.id]: prevInterviewerId });
+                                              }
+                                            }}
+                                            className={`text-xs text-left ${isPrevInterviewerEligible ? 'text-[#06B6D4] hover:underline' : 'text-zinc-600 cursor-not-allowed'} flex items-center justify-between`}
+                                            title={!isPrevInterviewerEligible ? 'Interviewer is not eligible for this round' : ''}
+                                          >
+                                            <span>Same as Round {rIndex}, Panel {pIndex + 1}</span>
+                                            {!isPrevInterviewerEligible && <span className="text-[10px] uppercase text-zinc-600">(Not eligible)</span>}
+                                          </button>
+                                        );
+                                      }
+                                      return null;
+                                    })()}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-8 bg-zinc-900/50 border border-zinc-800 p-4 rounded-lg">
+                      <h4 className="text-sm font-medium text-white mb-4">Interviewer Round Exceptions (Optional)</h4>
+                      <p className="text-xs text-zinc-400 mb-4">Restrict specific interviewers to only appear in certain rounds.</p>
+
+                      <div className="space-y-4">
+                        {createdInterviewers.map(inv => {
+                          const isManaging = managingExceptionsFor === inv.id;
+                          return (
+                            <div key={inv.id} className="bg-black/40 border border-white/5 p-3 rounded flex items-center justify-between">
+                              <div>
+                                <span className="text-sm text-zinc-300">{inv.name} ({inv.company})</span>
+                                {inv.eligibilities && (
+                                  <div className="text-[10px] text-zinc-500 font-mono mt-1">
+                                    Eligible Rounds: {
+                                      inv.eligibilities.some((e) => e.roleId === roleId && e.roundId === null)
+                                        ? 'All Rounds'
+                                        : inv.eligibilities.filter((e) => e.roleId === roleId).map((e) => createdRounds.find(r => r.id === e.roundId)?.name).join(', ') || 'None'
+                                    }
+                                  </div>
                                 )}
                               </div>
+
+                              {!isManaging ? (
+                                <button
+                                  onClick={() => {
+                                    setManagingExceptionsFor(inv.id);
+                                    const roleEligs = inv.eligibilities?.filter((e) => e.roleId === roleId) || [];
+                                    if (roleEligs.some((e) => e.roundId === null) || roleEligs.length === 0) {
+                                      setEditingRoundIds([]);
+                                    } else {
+                                      setEditingRoundIds(roleEligs.map((e) => e.roundId).filter((id): id is string => id !== null));
+                                    }
+                                  }}
+                                  className="text-xs text-[#06B6D4] hover:underline"
+                                >
+                                  Edit Restrictions
+                                </button>
+                              ) : (
+                                <div className="flex flex-col items-end gap-3">
+                                  <div className="flex gap-4">
+                                    {createdRounds.map(r => (
+                                      <label key={r.id} className="flex items-center gap-2 text-xs text-zinc-300">
+                                        <input
+                                          type="checkbox"
+                                          checked={editingRoundIds.length === 0 || editingRoundIds.includes(r.id)}
+                                          onChange={e => {
+                                            if (e.target.checked) {
+                                              if (editingRoundIds.length === 0) {
+                                                // From all to specific
+                                                setEditingRoundIds(createdRounds.map(cr => cr.id).filter(id => id !== r.id ? true : false));
+                                              } else {
+                                                const newRounds = [...editingRoundIds, r.id];
+                                                if (newRounds.length === createdRounds.length) setEditingRoundIds([]); // all rounds
+                                                else setEditingRoundIds(newRounds);
+                                              }
+                                            } else {
+                                              if (editingRoundIds.length === 0) {
+                                                // From all to specific (minus this one)
+                                                setEditingRoundIds(createdRounds.map(cr => cr.id).filter(id => id !== r.id));
+                                              } else {
+                                                setEditingRoundIds(editingRoundIds.filter(id => id !== r.id));
+                                              }
+                                            }
+                                          }}
+                                        />
+                                        {r.name}
+                                      </label>
+                                    ))}
+                                  </div>
+                                  <div className="flex gap-2">
+                                    <button onClick={() => setManagingExceptionsFor(null)} className="text-xs text-zinc-400 hover:text-white px-2 py-1">Cancel</button>
+                                    <button onClick={saveExceptions} className="text-xs bg-[#06B6D4]/20 text-[#06B6D4] hover:bg-[#06B6D4]/30 px-3 py-1 rounded">Save</button>
+                                  </div>
+                                </div>
+                              )}
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
-                {!isReadOnly && <button data-testid="btn-save-assignments" onClick={saveAssignments} className="btn-primary w-full justify-center mt-4">Save Assignments</button>}
+                    </div>
+
+                    {!isReadOnly && <button data-testid="btn-save-assignments" onClick={saveAssignments} className="btn-primary w-full justify-center mt-4">Save Assignments</button>}
+                  </>
+                )}
               </motion.div>
             )}
 
@@ -590,7 +844,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
                 </div>
                 <h3 className="text-3xl text-white font-medium">Drive Provisioned Successfully</h3>
                 <p className="text-zinc-400 max-w-md mx-auto">The drive is ready. Start the drive to allow interviewers and students to interact.</p>
-                
+
                 <div className="flex gap-4 justify-center mt-8">
                   {driveStatus !== 'live' && driveStatus !== 'ended' && (
                     <button onClick={startDrive} data-testid="btn-start-drive" className="bg-[#06B6D4] hover:bg-[#0891b2] text-[#09090b] font-bold px-8 py-4 transition-colors flex items-center justify-center gap-2 rounded shadow-[0_0_20px_rgba(6,182,212,0.4)]">
@@ -693,18 +947,18 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         title="End Placement Drive"
         footer={
           <>
-            <button 
+            <button
               onClick={() => {
                 setShowEndDriveModal(false);
                 setEndDriveConfirmationText('');
                 setEndDriveError('');
-              }} 
+              }}
               disabled={isEndingDrive}
               className="px-4 py-2 rounded text-zinc-300 hover:bg-white/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Cancel
             </button>
-            <button 
+            <button
               onClick={confirmEndDrive}
               disabled={endDriveConfirmationText !== 'END DRIVE' || isEndingDrive}
               className="px-4 py-2 rounded bg-red-600 hover:bg-red-700 text-white font-bold transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -722,13 +976,13 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
             <li>Any pending decisions will be automatically rejected.</li>
             <li>AI summaries will be generated for all candidates.</li>
           </ul>
-          
+
           <div className="mt-6">
             <label className="block text-xs font-mono uppercase tracking-widest text-zinc-500 mb-2">
-              Type "END DRIVE" to confirm
+              Type &quot;END DRIVE&quot; to confirm
             </label>
-            <input 
-              type="text" 
+            <input
+              type="text"
               value={endDriveConfirmationText}
               onChange={(e) => setEndDriveConfirmationText(e.target.value)}
               disabled={isEndingDrive}
@@ -750,9 +1004,18 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
   );
 }
 
-const LiveAdditionsPanel = ({ driveId, roles, rounds, panels, addLog, getHeaders, refreshState }: any) => {
+interface LiveAdditionsProps {
+  driveId: string;
+  roles: RoleRecord[];
+  rounds: { id: string; name: string; roleId?: string }[];
+  addLog: (msg: string, type: 'success' | 'error') => void;
+  getHeaders: () => Record<string, string>;
+  refreshState: () => void;
+}
+
+const LiveAdditionsPanel = ({ driveId, roles, rounds, addLog, getHeaders, refreshState }: LiveAdditionsProps) => {
   const [activeTab, setActiveTab] = useState('round');
-  
+
   // Round state
   const [roundName, setRoundName] = useState('');
   const [roundRoleId, setRoundRoleId] = useState('');
@@ -777,30 +1040,30 @@ const LiveAdditionsPanel = ({ driveId, roles, rounds, panels, addLog, getHeaders
   const handleAddRound = async () => {
     if (!confirmRound) return setConfirmRound(true);
     if (!roundName || !roundRoleId) return addLog('Round Name and Role are required', 'error');
-    const roleRounds = rounds.filter((r: any) => r.roleId === roundRoleId);
+    const roleRounds = rounds.filter((r) => r.roleId === roundRoleId);
     try {
-      const res = await fetch('http://localhost:3001/api/setup/rounds', {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/rounds`, {
         method: 'POST', headers: getHeaders(),
         body: JSON.stringify({ driveId, roleId: roundRoleId, roundNumber: roleRounds.length + 1, name: roundName, isFinal: roundIsFinal })
       });
       const data = await res.json();
       if (data.success) { addLog('Round added successfully', 'success'); refreshState(); setConfirmRound(false); setRoundName(''); }
       else addLog(data.error, 'error');
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const handleAddPanel = async () => {
     if (!confirmPanel) return setConfirmPanel(true);
     if (!panelLabel || !panelRoleId || !panelRoundId) return addLog('Label, Role and Round are required', 'error');
     try {
-      const res = await fetch('http://localhost:3001/api/setup/panels', {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/panels`, {
         method: 'POST', headers: getHeaders(),
         body: JSON.stringify({ driveId, roleId: panelRoleId, roundId: panelRoundId, label: panelLabel })
       });
       const data = await res.json();
       if (data.success) { addLog('Panel added successfully', 'success'); refreshState(); setConfirmPanel(false); setPanelLabel(''); }
       else addLog(data.error, 'error');
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   const handleAddStudent = async () => {
@@ -808,14 +1071,14 @@ const LiveAdditionsPanel = ({ driveId, roles, rounds, panels, addLog, getHeaders
     if (!stuRollNo || !stuName || !stuRoleId || !stuRoundId) return addLog('RollNo, Name, Role and Round are required', 'error');
     try {
       const payload = { rollNo: stuRollNo, name: stuName, email: stuEmail || null, supersetId: stuSupersetId || null, roleId: stuRoleId, currentRoundId: stuRoundId };
-      const res = await fetch('http://localhost:3001/api/setup/students/bulk', {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/students/bulk`, {
         method: 'POST', headers: getHeaders(),
         body: JSON.stringify({ driveId, students: [payload] })
       });
       const data = await res.json();
       if (data.success) { addLog('Straggler Student added successfully', 'success'); refreshState(); setConfirmStu(false); setStuRollNo(''); setStuName(''); setStuEmail(''); setStuSupersetId(''); }
       else addLog(data.error, 'error');
-    } catch (e: any) { addLog(e.message, 'error'); }
+    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
 
   return (
@@ -836,7 +1099,7 @@ const LiveAdditionsPanel = ({ driveId, roles, rounds, panels, addLog, getHeaders
             <input placeholder="Round Name" value={roundName} onChange={e => setRoundName(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
             <select value={roundRoleId} onChange={e => setRoundRoleId(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]">
               <option value="">Select Role...</option>
-              {roles.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
             <label className="flex items-center gap-2 text-white"><input type="checkbox" checked={roundIsFinal} onChange={e => setRoundIsFinal(e.target.checked)} /> Is Final Round?</label>
             <button onClick={handleAddRound} className={`px-4 py-2 rounded font-bold transition-colors ${confirmRound ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-[#06B6D4]/10 text-[#06B6D4] border border-[#06B6D4]/30 hover:bg-[#06B6D4]/20'}`}>
@@ -849,11 +1112,11 @@ const LiveAdditionsPanel = ({ driveId, roles, rounds, panels, addLog, getHeaders
             <input placeholder="Panel Label (e.g. Tech-1)" value={panelLabel} onChange={e => setPanelLabel(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
             <select value={panelRoleId} onChange={e => setPanelRoleId(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]">
               <option value="">Select Role...</option>
-              {roles.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
             <select value={panelRoundId} onChange={e => setPanelRoundId(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]">
               <option value="">Select Round...</option>
-              {rounds.filter((r: any) => !panelRoleId || r.roleId === panelRoleId).map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {rounds.filter((r) => !panelRoleId || r.roleId === panelRoleId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
             <button onClick={handleAddPanel} className={`px-4 py-2 rounded font-bold transition-colors ${confirmPanel ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-[#06B6D4]/10 text-[#06B6D4] border border-[#06B6D4]/30 hover:bg-[#06B6D4]/20'}`}>
               {confirmPanel ? 'Click again to confirm' : 'Add Panel'}
@@ -863,20 +1126,20 @@ const LiveAdditionsPanel = ({ driveId, roles, rounds, panels, addLog, getHeaders
         {activeTab === 'student' && (
           <div className="space-y-4">
             <div className="flex gap-4">
-               <input placeholder="Roll No" value={stuRollNo} onChange={e => setStuRollNo(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
-               <input placeholder="Name" value={stuName} onChange={e => setStuName(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
+              <input placeholder="Roll No" value={stuRollNo} onChange={e => setStuRollNo(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
+              <input placeholder="Name" value={stuName} onChange={e => setStuName(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
             </div>
             <div className="flex gap-4">
-               <input placeholder="Email (Optional)" value={stuEmail} onChange={e => setStuEmail(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
-               <input placeholder="Superset ID (Optional)" value={stuSupersetId} onChange={e => setStuSupersetId(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
+              <input placeholder="Email (Optional)" value={stuEmail} onChange={e => setStuEmail(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
+              <input placeholder="Superset ID (Optional)" value={stuSupersetId} onChange={e => setStuSupersetId(e.target.value)} className="w-1/2 bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]" />
             </div>
             <select value={stuRoleId} onChange={e => setStuRoleId(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]">
               <option value="">Select Role...</option>
-              {roles.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
             <select value={stuRoundId} onChange={e => setStuRoundId(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded p-3 text-white focus:outline-none focus:border-[#06B6D4]">
               <option value="">Select Initial Round...</option>
-              {rounds.filter((r: any) => !stuRoleId || r.roleId === stuRoleId).map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {rounds.filter((r) => !stuRoleId || r.roleId === stuRoleId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
             <button onClick={handleAddStudent} className={`px-4 py-2 rounded font-bold transition-colors ${confirmStu ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-[#06B6D4]/10 text-[#06B6D4] border border-[#06B6D4]/30 hover:bg-[#06B6D4]/20'}`}>
               {confirmStu ? 'Click again to confirm' : 'Add Student'}

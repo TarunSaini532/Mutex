@@ -15,7 +15,7 @@ describe('Redis Bounded Actions (Layer 1 Unit Tests)', () => {
       await queueService.addStudentToBack('FullStack', '1', 's1');
       await queueService.addStudentToBack('FullStack', '1', 's2');
 
-      const studentId = await queueService.callNext('p1');
+      const studentId = await queueService.callNext('p1', 'int1');
       expect(studentId).toBe('s1');
 
       const status = await queueService.getPanelStatus('p1');
@@ -28,13 +28,13 @@ describe('Redis Bounded Actions (Layer 1 Unit Tests)', () => {
       await redis.hset('panel:p1', 'status', 'busy', 'currentStudentId', 's_other');
       await queueService.addStudentToBack('FullStack', '1', 's1');
 
-      const studentId = await queueService.callNext('p1');
+      const studentId = await queueService.callNext('p1', 'int1');
       expect(studentId).toBeNull();
     });
 
     it('returns null if queue is empty', async () => {
       await queueService.initializePanel('p1', 'FullStack', '1');
-      const studentId = await queueService.callNext('p1');
+      const studentId = await queueService.callNext('p1', 'int1');
       expect(studentId).toBeNull();
     });
   });
@@ -48,7 +48,7 @@ describe('Redis Bounded Actions (Layer 1 Unit Tests)', () => {
 
       // The unparked student should be popped first
       await queueService.initializePanel('p1', 'FullStack', '1');
-      const studentId = await queueService.callNext('p1');
+      const studentId = await queueService.callNext('p1', 'int1');
       expect(studentId).toBe('s_parked');
     });
   });
@@ -79,7 +79,7 @@ describe('Redis Bounded Actions (Layer 1 Unit Tests)', () => {
       await queueService.initializePanel('p1', 'FullStack', '1');
       await redis.hset('panel:p1', 'status', 'busy', 'currentStudentId', 's1');
       
-      const success = await queueService.recordResultCascade('p1', 's1', 'pass', 'waiting:FullStack:2');
+      const success = await queueService.recordResultCascade('p1', 's1', 'pass', 'waiting:FullStack:2', 'int1');
       expect(success).toBe(true);
 
       const status = await queueService.getPanelStatus('p1');
@@ -95,7 +95,7 @@ describe('Redis Bounded Actions (Layer 1 Unit Tests)', () => {
       await queueService.initializePanel('p1', 'FullStack', '1');
       await redis.hset('panel:p1', 'status', 'busy', 'currentStudentId', 's1');
       
-      const success = await queueService.recordResultCascade('p1', 'wrong_student', 'pass', 'waiting:FullStack:2');
+      const success = await queueService.recordResultCascade('p1', 'wrong_student', 'pass', 'waiting:FullStack:2', 'int1');
       expect(success).toBe(false);
     });
 
@@ -103,7 +103,7 @@ describe('Redis Bounded Actions (Layer 1 Unit Tests)', () => {
       await queueService.initializePanel('p1', 'FullStack', '1');
       await redis.hset('panel:p1', 'status', 'busy', 'currentStudentId', 's1');
       
-      const success = await queueService.recordResultCascade('p1', 's1', 'reject', 'waiting:FullStack:2');
+      const success = await queueService.recordResultCascade('p1', 's1', 'reject', 'waiting:FullStack:2', 'int1');
       expect(success).toBe(true);
 
       const queued = await redis.zrange('waiting:FullStack:2', 0, -1);
@@ -114,7 +114,7 @@ describe('Redis Bounded Actions (Layer 1 Unit Tests)', () => {
       await queueService.initializePanel('p1', 'FullStack', '1');
       await redis.hset('panel:p1', 'status', 'busy', 'currentStudentId', 's1');
       
-      const success = await queueService.recordResultCascade('p1', 's1', 'pass', null);
+      const success = await queueService.recordResultCascade('p1', 's1', 'pass', null, 'int1');
       expect(success).toBe(true);
     });
   });

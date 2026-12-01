@@ -18,7 +18,7 @@ describe('Manual Override Concurrency', () => {
 
     // Fire callNext and manualOverride (for s2) simultaneously on the SAME panel
     const promises = [
-      queueService.callNext('p1'),
+      queueService.callNext('p1', 'int1'),
       queueService.manualOverride('p1', 'waiting:FullStack:1', 's2', 'waiting')
     ];
     
@@ -100,7 +100,7 @@ describe('Manual Override Concurrency', () => {
     // p1 fires callNext (which will try to pop s1)
     // p2 fires manualOverride for s1
     const promises = [
-      queueService.callNext('p1'),
+      queueService.callNext('p1', 'int1'),
       queueService.manualOverride('p2', 'waiting:FullStack:1', 's1', 'waiting')
     ];
 

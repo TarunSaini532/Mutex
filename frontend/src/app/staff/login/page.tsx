@@ -41,6 +41,7 @@ export default function StaffLogin() {
       }
 
       localStorage.setItem('mutex_token', data.token);
+      document.cookie = `mutex_token=${data.token}; path=/; max-age=2592000; SameSite=Lax`;
       setAuth({
         token: data.token,
         role: data.data.role,
@@ -54,8 +55,8 @@ export default function StaffLogin() {
       } else {
         router.push('/display');
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
@@ -73,7 +74,18 @@ export default function StaffLogin() {
         <div className="w-full max-w-md">
           <div className="bg-[#0c0c0e] border border-zinc-800 p-8 shadow-2xl">
             <h1 className="text-2xl font-medium mb-1 text-zinc-100 tracking-tight">Staff Login</h1>
-            <p className="text-zinc-500 mb-8 text-sm font-mono tracking-tight">SPC / Coordinator Access</p>
+            <p className="text-zinc-500 mb-4 text-sm font-mono tracking-tight">SPC / Coordinator Access</p>
+
+            <div className="mb-6 p-2.5 bg-zinc-900/60 border border-zinc-800 text-xs font-mono text-zinc-400 flex justify-between items-center">
+              <span>Demo: <span className="text-cyan-400">coord@chitkara.edu.in</span> / <span className="text-zinc-300">password123</span></span>
+              <button 
+                type="button" 
+                onClick={() => { setEmail('coord@chitkara.edu.in'); setPassword('password123'); }}
+                className="text-[10px] text-cyan-400 hover:text-cyan-300 underline uppercase tracking-wider"
+              >
+                Auto-fill
+              </button>
+            </div>
 
             {error && (
               <div className="bg-red-950/50 border border-red-900/50 text-red-400 p-3 mb-6 text-sm">
@@ -112,7 +124,7 @@ export default function StaffLogin() {
               </div>
               <button
                 type="submit"
-                disabled={loading || !!domainWarning}
+                disabled={loading}
                 className="w-full bg-[#06B6D4] hover:bg-[#0891b2] text-[#09090b] font-bold px-4 py-3 transition-colors flex items-center justify-center disabled:opacity-50 mt-4 shadow-[0_0_15px_rgba(6,182,212,0.2)]"
               >
                 {loading ? <Loader2 className="animate-spin w-5 h-5" /> : 'Authenticate'}

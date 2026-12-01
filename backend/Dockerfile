@@ -10,10 +10,11 @@ RUN npm ci
 COPY prisma ./prisma
 RUN npx prisma generate
 
-# Copy source and compile TypeScript
+# Copy source, build scripts and compile TypeScript + Lua assets
 COPY tsconfig.json ./
+COPY scripts/copy-assets.js ./scripts/copy-assets.js
 COPY src ./src
-RUN npx tsc --project tsconfig.json
+RUN npm run build
 
 # Stage 2: Runtime
 FROM node:20-alpine AS runner

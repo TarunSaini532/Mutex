@@ -7,6 +7,11 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+if (process.env.NODE_ENV === 'production') {
+  console.error('FATAL: Seeding dummy credentials is forbidden in production environment.');
+  process.exit(1);
+}
+
 const prisma = new PrismaClient();
 
 async function main() {

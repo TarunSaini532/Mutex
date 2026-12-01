@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store';
-import { WifiOff, RefreshCcw } from 'lucide-react';
+import { RefreshCcw } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -65,8 +65,8 @@ export default function DisplayBoard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 auto-rows-max">
             {activeCalls.map(panel => (
-              <div 
-                key={panel.id} 
+              <div
+                key={panel.id}
                 className={cn(
                   "p-6 border-l-8 rounded bg-zinc-900 shadow-2xl transition-colors duration-500",
                   panel.status === 'busy' ? "border-emerald-500" : "border-indigo-500"

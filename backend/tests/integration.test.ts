@@ -9,7 +9,8 @@ jest.mock('../src/prisma', () => {
       $transaction: jest.fn(),
       panel: {
         update: jest.fn(),
-        findMany: jest.fn()
+        findMany: jest.fn(),
+        findUnique: jest.fn()
       },
       student: {
         update: jest.fn(),
@@ -48,6 +49,11 @@ describe('Action Service Integration (Layer 3) - Prisma', () => {
         id: 'student123',
         roleId: 'role1',
         currentRoundId: 'round1'
+      });
+
+      (prisma.panel.findUnique as jest.Mock).mockResolvedValue({
+        id: 'panel123',
+        interviewerId: 'int1'
       });
 
       // Simulate a Postgres transaction failure

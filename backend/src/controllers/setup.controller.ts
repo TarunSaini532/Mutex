@@ -52,6 +52,22 @@ export const getAllDrives = async (req: Request, res: Response) => {
           include: {
             students: { select: { status: true } }
           }
+        },
+        rounds: {
+          orderBy: { roundNumber: 'asc' }
+        },
+        panels: {
+          orderBy: { id: 'asc' }
+        },
+        interviewers: {
+          select: {
+            id: true,
+            name: true,
+            company: true,
+            eligibilities: {
+              select: { roleId: true, roundId: true }
+            }
+          }
         }
       }
     });
@@ -436,19 +452,50 @@ export const createInterviewersBulk = async (req: Request, res: Response) => {
     const results: any[] = [];
     const prepared = await Promise.all(interviewers.map(async (i) => {
       const hash = await bcrypt.hash(i.password, 10);
+      
+      // Parse eligibleRoles (comma-separated list of role names)
+      let roleIds: string[] = [];
+      if (i.eligibleRoles) {
+        const roleNames = String(i.eligibleRoles).split(',').map(r => r.trim()).filter(Boolean);
+        const rolesInDrive = await prisma.role.findMany({ where: { driveId } });
+        const existingRoleNames = rolesInDrive.map(r => r.name).join(', ');
+        
+        for (const roleName of roleNames) {
+          const matchedRole = rolesInDrive.find(r => r.name.toLowerCase() === roleName.toLowerCase());
+          if (!matchedRole) {
+            const roundsInDrive = await prisma.round.findMany({ where: { driveId } });
+            const matchedRound = roundsInDrive.find(r => r.name.toLowerCase() === roleName.toLowerCase());
+            
+            if (matchedRound) {
+              throw new Error(`"${roleName}" is not a role in this drive — it looks like a round name. Roles in this drive: ${existingRoleNames}. If you meant to restrict an interviewer to a specific round, import them with the role name (e.g. "${rolesInDrive[0]?.name || 'Software Engineer'}"), then use Exception Overrides in Step 6 to restrict them to that round.`);
+            }
+
+            throw new Error(`Role "${roleName}" not found in this drive for interviewer ${i.name}. Roles in this drive: ${existingRoleNames}`);
+          }
+          roleIds.push(matchedRole.id);
+        }
+      }
+
       return {
         interviewerData: {
           driveId: String(i.driveId),
           name: String(i.name),
           company: String(i.company),
-          credentialHash: hash
+          credentialHash: hash,
+          eligibilities: {
+            create: roleIds.map(roleId => ({
+              roleId,
+              roundId: null // eligible for all rounds under this role by default
+            }))
+          }
         }
       };
     }));
 
     const created = await prisma.$transaction(prepared.map(p => 
       prisma.interviewer.create({
-        data: p.interviewerData
+        data: p.interviewerData,
+        include: { eligibilities: true }
       })
     ));
 
@@ -457,7 +504,8 @@ export const createInterviewersBulk = async (req: Request, res: Response) => {
         id: created[i].id,
         driveId: created[i].driveId,
         name: created[i].name,
-        company: created[i].company
+        company: created[i].company,
+        eligibilities: created[i].eligibilities
       });
     }
 
@@ -474,6 +522,85 @@ export const assignInterviewers = async (req: Request, res: Response) => {
     const { assignments } = req.body; // array of { panelId, interviewerId }
 
     const drive = await checkDriveNotEnded(driveId);
+
+    // 1. Fetch all panels for this drive
+    const drivePanels = await prisma.panel.findMany({ where: { driveId } });
+    if (drivePanels.length === 0) return res.status(400).json({ success: false, error: 'No panels found for this drive' });
+
+    // 2. Validate all interviewers belong to this drive and fetch their eligibilities
+    const interviewerIds = [...new Set(assignments.map((a: any) => a.interviewerId).filter(Boolean))] as string[];
+    let validInterviewers: any[] = [];
+    if (interviewerIds.length > 0) {
+      validInterviewers = await prisma.interviewer.findMany({
+        where: { id: { in: interviewerIds }, driveId: driveId },
+        include: { eligibilities: true }
+      });
+      if (validInterviewers.length !== interviewerIds.length) {
+        return res.status(400).json({ success: false, error: 'One or more interviewers do not belong to this drive' });
+      }
+    }
+    // 3. Validate minimum interviewer count globally
+    const panelsByRound: Record<string, number> = {};
+    drivePanels.forEach(p => {
+      if (p.roundId) {
+        panelsByRound[p.roundId] = (panelsByRound[p.roundId] || 0) + 1;
+      }
+    });
+    const maxPanelsInAnyRound = Math.max(...Object.values(panelsByRound), 0);
+    const uniqueInterviewerIds = new Set(assignments.map((a: any) => a.interviewerId).filter(Boolean));
+    
+    if (uniqueInterviewerIds.size < maxPanelsInAnyRound) {
+      return res.status(400).json({ success: false, error: `You need at least ${maxPanelsInAnyRound} distinct interviewers (based on the largest round).` });
+    }
+
+    // 4. Ensure all panels in the drive are mapped and have an interviewer assigned
+    const assignedPanelIds = assignments.map((a: any) => a.panelId);
+    const missingPanels = drivePanels.filter(p => 
+      !assignedPanelIds.includes(p.id) || !assignments.find((a: any) => a.panelId === p.id)?.interviewerId
+    );
+    if (missingPanels.length > 0) {
+      return res.status(400).json({ success: false, error: 'All panels must be assigned an interviewer' });
+    }
+
+    // 4. Ensure no interviewer is assigned multiple times in the same round
+    const assignmentsByRound: Record<string, Set<string>> = {};
+    for (const assignment of assignments) {
+      const panel = drivePanels.find(p => p.id === assignment.panelId);
+      if (!panel || !panel.roundId) continue;
+      
+      if (!assignmentsByRound[panel.roundId]) {
+        assignmentsByRound[panel.roundId] = new Set();
+      }
+      
+      if (assignmentsByRound[panel.roundId].has(assignment.interviewerId)) {
+        return res.status(400).json({ success: false, error: 'An interviewer cannot be assigned to multiple panels in the same round' });
+      }
+      assignmentsByRound[panel.roundId].add(assignment.interviewerId);
+    }
+
+    // 6. Ensure all assigned interviewers are actually eligible for the panel's role and round
+    for (const assignment of assignments) {
+      const panel = drivePanels.find(p => p.id === assignment.panelId);
+      if (!panel) continue;
+
+      const interviewer = validInterviewers.find(i => i.id === assignment.interviewerId);
+      if (!interviewer) continue;
+
+      // An interviewer is eligible if they have an InterviewerEligibility row for this roleId
+      // AND the roundId is either null (all rounds) or matches this panel's roundId
+      const isEligible = interviewer.eligibilities.some((e: any) => {
+        if (e.roleId !== panel.roleId) return false;
+        if (e.roundId === null) return true;
+        return e.roundId === panel.roundId;
+      });
+
+      if (!isEligible) {
+        return res.status(400).json({ 
+          success: false, 
+          error: `Interviewer ${interviewer.name} is not eligible for panel '${panel.label}'.` 
+        });
+      }
+    }
 
     const updates = assignments.map((a: any) => 
       prisma.panel.update({
@@ -612,6 +739,49 @@ export const getDriveResults = async (req: Request, res: Response) => {
     }));
 
     return res.status(200).json({ success: true, data: results });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const updateInterviewerEligibility = async (req: Request, res: Response) => {
+  try {
+    const driveId = req.params.driveId as string;
+    const interviewerId = req.params.interviewerId as string;
+    const { roleId, roundIds } = req.body; // roundIds array or null
+
+    if (!roleId) return res.status(400).json({ success: false, error: 'roleId is required' });
+
+    // Ensure interviewer belongs to drive
+    const interviewer = await prisma.interviewer.findUnique({ where: { id: interviewerId } });
+    if (!interviewer || interviewer.driveId !== driveId) {
+      return res.status(404).json({ success: false, error: 'Interviewer not found in this drive' });
+    }
+
+    // Replace the eligibility rows for this specific role only
+    await prisma.$transaction(async (tx) => {
+      await tx.interviewerEligibility.deleteMany({
+        where: { interviewerId, roleId }
+      });
+
+      if (!roundIds || roundIds.length === 0) {
+        // null / empty array means eligible for all rounds
+        await tx.interviewerEligibility.create({
+          data: { interviewerId, roleId, roundId: null }
+        });
+      } else {
+        // create specific round records
+        await tx.interviewerEligibility.createMany({
+          data: roundIds.map((roundId: string) => ({
+            interviewerId,
+            roleId,
+            roundId
+          }))
+        });
+      }
+    });
+
+    return res.status(200).json({ success: true });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }

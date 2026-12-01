@@ -124,6 +124,9 @@ export const actionService = {
   async callNext(panelId: string, actorId: string, actorType: string = 'spc') {
     const panelInfo = await prisma.panel.findUnique({ where: { id: panelId } });
     if (!panelInfo) throw new Error('Panel not found');
+    if (actorType === 'interviewer' && panelInfo.interviewerId !== actorId) {
+      throw new Error('Forbidden: You are not assigned to this panel');
+    }
 
     // 1. Redis Op
     const studentId = await queueService.callNext(panelId, panelInfo.interviewerId || actorId || '');
@@ -176,6 +179,9 @@ export const actionService = {
     
     const panelInfo = await prisma.panel.findUnique({ where: { id: panelId } });
     if (!panelInfo) throw new Error('Panel not found');
+    if (actorType === 'interviewer' && panelInfo.interviewerId !== actorId) {
+      throw new Error('Forbidden: You are not assigned to this panel');
+    }
 
     // Find if there is a next round
     const currentRound = await prisma.round.findUnique({ where: { id: student.currentRoundId } });

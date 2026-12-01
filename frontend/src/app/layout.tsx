@@ -32,8 +32,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body
+        suppressHydrationWarning
         className={`${fontRajdhani.variable} ${fontPlex.variable} ${fontMono.variable} antialiased`}
       >
         <SocketProvider>

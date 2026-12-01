@@ -24,7 +24,9 @@ const DURATION_MS = Number(process.env.LOAD_TEST_DURATION_MS || 300_000); // def
 const BURST_INTERVAL_MS = 30_000; // every 30s simulate a shift-change burst
 const MEMORY_SAMPLE_INTERVAL_MS = 15_000; // sample memory every 15s
 
-const LOG_FILE = path.join(__dirname, `../load-test-results-${Date.now()}.csv`);
+const SCRATCH_DIR = path.join(__dirname, '../scratch');
+if (!fs.existsSync(SCRATCH_DIR)) fs.mkdirSync(SCRATCH_DIR, { recursive: true });
+const LOG_FILE = path.join(SCRATCH_DIR, `load-test-results-${Date.now()}.csv`);
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 

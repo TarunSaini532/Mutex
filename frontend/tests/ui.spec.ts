@@ -6,20 +6,22 @@ const prisma = new PrismaClient();
 
 test.describe('Mutex UI Tests', () => {
   let driveId: string;
-  let panelA: any;
-  let panelB: any;
-  let intA: any;
-  let intB: any;
-  let spc: any;
-  let student: any;
-  let round1: any;
-  let round2: any;
+  let panelA: { id: string };
+  let panelB: { id: string };
+  let intA: { id: string; name: string };
+  let intB: { id: string; name: string };
+  let spc: { email: string } | null;
+  let student: { id: string };
+  let round1: { id: string };
+  let round2: { id: string };
 
   test.beforeAll(async () => {
     // Setup initial data for UI tests
     const drive = await prisma.drive.findFirst();
-    driveId = drive!.id;
+    if (!drive) throw new Error('Seed drive not found. Run seed-e2e first.');
+    driveId = drive.id;
     const role = await prisma.role.findFirst({ where: { driveId } });
+    if (!role) throw new Error('Seed role not found.');
     const rounds = await prisma.round.findMany({ where: { driveId }, orderBy: { roundNumber: 'asc' } });
     round1 = rounds[0];
     if (rounds.length > 1) {
@@ -28,7 +30,7 @@ test.describe('Mutex UI Tests', () => {
       round2 = await prisma.round.create({
         data: {
           driveId: driveId,
-          roleId: role!.id,
+          roleId: role.id,
           roundNumber: 2,
           name: 'Round 2'
         }
@@ -42,7 +44,7 @@ test.describe('Mutex UI Tests', () => {
       data: {
         rollNo: `UI_${Date.now()}`,
         name: 'UI Test Student',
-        roleId: role!.id,
+        roleId: role.id,
         currentRoundId: round1.id,
         credential: { create: { passwordHash: 'hash' } }
       }
@@ -52,18 +54,18 @@ test.describe('Mutex UI Tests', () => {
 
     // Create interviewers
     intA = await prisma.interviewer.create({
-      data: { driveId, name: 'UI Interviewer A', company: 'Co', credentialHash: hash }
+      data: { driveId, name: `UI Interviewer A ${Date.now()}`, company: 'Co', credentialHash: hash }
     });
     intB = await prisma.interviewer.create({
-      data: { driveId, name: 'UI Interviewer B', company: 'Co', credentialHash: hash }
+      data: { driveId, name: `UI Interviewer B ${Date.now()}`, company: 'Co', credentialHash: hash }
     });
 
     // Create panels
     panelA = await prisma.panel.create({
-      data: { driveId, roleId: role!.id, roundId: round1.id, label: 'UI Panel A', status: 'busy', currentStudentId: student.id, interviewerId: intA.id, active: true }
+      data: { driveId, roleId: role.id, roundId: round1.id, label: 'UI Panel A', status: 'busy', currentStudentId: student.id, interviewerId: intA.id, active: true }
     });
     panelB = await prisma.panel.create({
-      data: { driveId, roleId: role!.id, roundId: round2.id, label: 'UI Panel B', status: 'idle', interviewerId: intB.id, active: true }
+      data: { driveId, roleId: role.id, roundId: round2.id, label: 'UI Panel B', status: 'idle', interviewerId: intB.id, active: true }
     });
   });
 
@@ -72,21 +74,23 @@ test.describe('Mutex UI Tests', () => {
   });
 
   test('SPC hitting coordinator route gets blocked', async ({ page }) => {
+    if (!spc) throw new Error('Seed SPC user not found.');
     // Navigate to staff login
     await page.goto('/staff/login');
     
     // Fill the actual form fields
     await page.fill('input[type="email"]', spc.email);
-    await page.fill('input[type="password"]', 'password123'); // seed-e2e sets password123 for spc/coord
+    await page.fill('input[type="password"]', 'password123');
     await page.click('button[type="submit"]');
 
-    // Wait for navigation to /spc to confirm login populated Zustand
+    // Wait for navigation to /spc to confirm login populated Zustand & cookie
     await page.waitForURL('**/spc');
 
     // Now attempt to navigate to /coordinator
     await page.goto('/coordinator');
     await page.waitForTimeout(1000);
-    await page.screenshot({ path: 'C:/Users/tarun/.gemini/antigravity-ide/brain/66183973-65f1-426d-bb87-ef9fead48d8e/spc_coordinator_403.png', fullPage: true });
+    expect(page.url()).not.toContain('/coordinator');
+    await page.screenshot({ path: 'screenshots/spc_coordinator_403.png', fullPage: true });
   });
 
   test('Staleness check', async ({ page }) => {
@@ -98,25 +102,26 @@ test.describe('Mutex UI Tests', () => {
     await page.fill('input[type="password"]', 'password123');
     await page.click('button[type="submit"]');
 
-    await page.waitForTimeout(2000); // Wait to see if login succeeds or fails
-
-    await page.screenshot({ path: 'C:/Users/tarun/.gemini/antigravity-ide/brain/66183973-65f1-426d-bb87-ef9fead48d8e/staleness_login_debug.png', fullPage: true });
-
-    // Wait for navigation to /interviewer
-    try { await page.waitForURL('**/interviewer', { timeout: 5000 }); } catch (e) {}
     await page.waitForTimeout(2000);
 
-    // Cause staleness
+    await page.screenshot({ path: 'screenshots/staleness_login_debug.png', fullPage: true });
+
+    // Wait for navigation to /interviewer
+    try { await page.waitForURL('**/interviewer', { timeout: 5000 }); } catch {}
+    await page.waitForTimeout(2000);
+
+    // Cause staleness in DB
     await prisma.panel.update({ where: { id: panelA.id }, data: { currentStudentId: null, status: 'idle' } });
 
-    // Look for submit button
-    const submitButton = await page.$('button:has-text("Submit")');
-    if (submitButton) {
-      await submitButton.click();
+    // Look for Pass confirm action
+    const passButton = await page.$('button:has-text("Pass")');
+    if (passButton) {
+      await passButton.click();
+      await page.click('button:has-text("Confirm")');
       await page.waitForTimeout(1000);
-      await page.screenshot({ path: 'C:/Users/tarun/.gemini/antigravity-ide/brain/66183973-65f1-426d-bb87-ef9fead48d8e/staleness_error.png', fullPage: true });
+      await page.screenshot({ path: 'screenshots/staleness_error.png', fullPage: true });
     } else {
-      await page.screenshot({ path: 'C:/Users/tarun/.gemini/antigravity-ide/brain/66183973-65f1-426d-bb87-ef9fead48d8e/staleness_error_fallback.png', fullPage: true });
+      await page.screenshot({ path: 'screenshots/staleness_error_fallback.png', fullPage: true });
     }
   });
 
@@ -144,15 +149,15 @@ test.describe('Mutex UI Tests', () => {
     await page.fill('input[type="password"]', 'password123');
     await page.click('button[type="submit"]');
 
-    await page.waitForTimeout(2000); // Wait to see if login succeeds or fails
+    await page.waitForTimeout(2000);
 
-    await page.screenshot({ path: 'C:/Users/tarun/.gemini/antigravity-ide/brain/66183973-65f1-426d-bb87-ef9fead48d8e/cross_round_visibility_debug.png', fullPage: true });
+    await page.screenshot({ path: 'screenshots/cross_round_visibility_debug.png', fullPage: true });
 
     // Wait for navigation to /interviewer
-    try { await page.waitForURL('**/interviewer', { timeout: 5000 }); } catch (e) {}
-    await page.waitForTimeout(2000); // wait for data to load
+    try { await page.waitForURL('**/interviewer', { timeout: 5000 }); } catch {}
+    await page.waitForTimeout(2000);
 
-    await page.screenshot({ path: 'C:/Users/tarun/.gemini/antigravity-ide/brain/66183973-65f1-426d-bb87-ef9fead48d8e/cross_round_visibility.png', fullPage: true });
+    await page.screenshot({ path: 'screenshots/cross_round_visibility.png', fullPage: true });
   });
 
 });

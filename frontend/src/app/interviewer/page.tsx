@@ -1,20 +1,40 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store';
 import { NavBar } from '@/components/NavBar';
 import { RefreshCcw, X } from 'lucide-react';
 
+interface StudentReviewRecord {
+  id: string;
+  roundId: string;
+  rating?: number | null;
+  tags?: string[];
+  notes?: string | null;
+}
+
+interface ActiveStudentDetail {
+  id: string;
+  name: string;
+  rollNo: string;
+  reviews?: StudentReviewRecord[];
+}
+
+interface UpNextCandidate {
+  id: string;
+  name: string;
+  rollNo: string;
+}
+
 export default function InterviewerDashboard() {
   const router = useRouter();
-  const { auth } = useAppStore();
+  const { auth, _hasHydrated } = useAppStore();
 
-  const [hasHydrated, setHasHydrated] = useState(false);
-  const [student, setStudent] = useState<any>(null);
-  const [upNext, setUpNext] = useState<any[]>([]);
+  const [student, setStudent] = useState<ActiveStudentDetail | null>(null);
+  const [upNext, setUpNext] = useState<UpNextCandidate[]>([]);
   const [panelStatus, setPanelStatus] = useState<string>('idle');
-  const [pendingStudents, setPendingStudents] = useState<any[]>([]);
+  const [pendingStudents, setPendingStudents] = useState<UpNextCandidate[]>([]);
   const [showPending, setShowPending] = useState(false);
   const [warningMsg, setWarningMsg] = useState('');
   const [loading, setLoading] = useState(true);
@@ -48,42 +68,34 @@ export default function InterviewerDashboard() {
     };
   }, [pendingConfirm]);
 
-  useEffect(() => {
-    useAppStore.persist.onFinishHydration(() => setHasHydrated(true));
-    setHasHydrated(useAppStore.persist.hasHydrated());
-  }, []);
-
   const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
-  const fetchCurrentStudent = async () => {
+  const fetchCurrentStudent = useCallback(async () => {
     try {
       const res = await fetch(`${API_URL}/api/interviewer/current-student?t=${Date.now()}`, {
         headers: { 'Authorization': `Bearer ${auth.token}` },
         cache: 'no-store'
       });
-      console.log('fetchCurrentStudent Status:', res.status);
       if (!res.ok) throw new Error('Failed to fetch current student');
       const json = await res.json();
-      console.log('fetchCurrentStudent Data:', json);
       setPanelStatus(json.panelStatus || 'idle');
       setUpNext(json.upNext || []);
-      // Wait for React to flush state before continuing
       setTimeout(() => {
-        setStudent((prev: any) => {
+        setStudent((prev) => {
           if (prev?.id !== json.data?.id) {
             setTags(''); setRating(''); setNotes(''); setSuccessMsg('');
           }
           return json.data;
         });
       }, 0);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch current student');
     } finally {
       setLoading(false);
     }
-  };
+  }, [API_URL, auth.token]);
 
-  const fetchPendingDecisions = async () => {
+  const fetchPendingDecisions = useCallback(async () => {
     try {
       const res = await fetch(`${API_URL}/api/interviewer/pending-decisions`, {
         headers: { 'Authorization': `Bearer ${auth.token}` },
@@ -93,23 +105,30 @@ export default function InterviewerDashboard() {
         const json = await res.json();
         setPendingStudents(json.data || []);
       }
-    } catch (err) {}
-  };
+    } catch {
+      // Ignore transient network poll failures
+    }
+  }, [API_URL, auth.token]);
 
   useEffect(() => {
-    if (!hasHydrated) return;
+    if (!_hasHydrated) return;
     if (auth.role !== 'interviewer') {
       router.replace('/interviewer/login');
       return;
     }
-    fetchCurrentStudent();
-    fetchPendingDecisions();
+    const initTimer = setTimeout(() => {
+      void fetchCurrentStudent();
+      void fetchPendingDecisions();
+    }, 0);
     const interval = setInterval(() => {
-      fetchCurrentStudent();
-      fetchPendingDecisions();
+      void fetchCurrentStudent();
+      void fetchPendingDecisions();
     }, 5000);
-    return () => clearInterval(interval);
-  }, [auth, hasHydrated]);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, [auth.role, _hasHydrated, router, fetchCurrentStudent, fetchPendingDecisions]);
 
   const handleActionClick = (result: ResultType) => {
     if (pendingConfirm !== result) {
@@ -163,8 +182,8 @@ export default function InterviewerDashboard() {
       setSuccessMsg('Evaluation submitted successfully.');
       await fetchCurrentStudent(); // refresh
       await fetchPendingDecisions(); // refresh parked if any were added
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to submit review');
     } finally {
       setSubmitting(false);
     }
@@ -185,8 +204,8 @@ export default function InterviewerDashboard() {
       }
       setPanelStatus(data.panelStatus);
       if (data.warning) setWarningMsg(data.warning);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to submit review');
     } finally {
       setSubmitting(false);
     }
@@ -211,8 +230,8 @@ export default function InterviewerDashboard() {
       }
       setSuccessMsg('Candidate resolved successfully.');
       await fetchPendingDecisions();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to submit review');
     } finally {
       setSubmitting(false);
       setParkedConfirm(null);
@@ -329,7 +348,7 @@ export default function InterviewerDashboard() {
               <div className="w-full max-w-sm mx-auto text-left border border-zinc-800 bg-[#0c0c0e] p-4 mt-6">
                 <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-[#06B6D4] mb-3 border-b border-zinc-800 pb-2">Up Next</h3>
                 <ul className="space-y-2">
-                  {upNext.map((s, i) => (
+                  {upNext.map((s) => (
                     <li key={s.id} className="flex justify-between items-center text-sm font-mono p-2 bg-zinc-950 border border-zinc-800/50">
                       <span className="text-zinc-300 truncate max-w-[150px]">{s.name}</span>
                       <span className="text-zinc-500 text-xs">{s.rollNo}</span>
@@ -367,8 +386,8 @@ export default function InterviewerDashboard() {
                     // Always try to fetch current student after calling next, in case state got out of sync
                     await fetchCurrentStudent();
                   }
-                } catch (e: any) {
-                  setError(e.message);
+                } catch (e: unknown) {
+                  setError(e instanceof Error ? e.message : 'Failed to call next');
                   } finally {
                     setSubmitting(false);
                   }
@@ -408,7 +427,7 @@ export default function InterviewerDashboard() {
                 <div>
                   <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-zinc-500 mb-6">Historical Evaluations</h3>
                   <div className="space-y-4">
-                    {student.reviews.map((r: any) => (
+                    {student.reviews.map((r) => (
                       <div key={r.id} className="border border-zinc-800 bg-[#0c0c0e] p-5">
                         <div className="flex justify-between items-center mb-4">
                           <span className="text-[10px] font-mono font-bold text-zinc-500 uppercase tracking-widest">
@@ -425,7 +444,7 @@ export default function InterviewerDashboard() {
                             ))}
                           </div>
                         )}
-                        {r.notes && <p className="text-sm text-zinc-400 font-sans leading-relaxed border-l border-zinc-700 pl-4">"{r.notes}"</p>}
+                        {r.notes && <p className="text-sm text-zinc-400 font-sans leading-relaxed border-l border-zinc-700 pl-4">&ldquo;{r.notes}&rdquo;</p>}
                       </div>
                     ))}
                   </div>

@@ -36,8 +36,8 @@ export default function StudentLogin() {
       localStorage.setItem('mutex_token', data.token);
       setAuth({ token: data.token, role: 'student', studentId: data.data.studentId });
       router.push('/student');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
@@ -55,7 +55,18 @@ export default function StudentLogin() {
         <div className="w-full max-w-md">
           <div className="bg-[#0c0c0e] border border-zinc-800 p-8 shadow-2xl">
             <h1 className="text-2xl font-medium mb-1 text-zinc-100 tracking-tight">Student Portal</h1>
-            <p className="text-zinc-500 mb-8 text-sm font-mono tracking-tight">Candidate Access</p>
+            <p className="text-zinc-500 mb-4 text-sm font-mono tracking-tight">Candidate Access</p>
+
+            <div className="mb-6 p-2.5 bg-zinc-900/60 border border-zinc-800 text-xs font-mono text-zinc-400 flex justify-between items-center">
+              <span>Demo: <span className="text-cyan-400">21BCS101</span> / <span className="text-zinc-300">123456</span></span>
+              <button 
+                type="button" 
+                onClick={() => { setRollNo('21BCS101'); setPin('123456'); }}
+                className="text-[10px] text-cyan-400 hover:text-cyan-300 underline uppercase tracking-wider"
+              >
+                Auto-fill
+              </button>
+            </div>
 
             {error && (
               <div className="bg-red-950/50 border border-red-900/50 text-red-400 p-3 mb-6 text-sm">

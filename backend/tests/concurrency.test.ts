@@ -1,6 +1,13 @@
 import { queueService, redis } from '../src/redis';
 
 describe('Concurrency Harness (Layer 2)', () => {
+  beforeAll(async () => {
+    const info = await redis.info('server').catch(() => '');
+    if (!info || !info.includes('redis_version')) {
+      throw new Error('GUARD FAILURE: Concurrency suite must run against a real Redis server (detected mock or unreachable Redis).');
+    }
+  });
+
   beforeEach(async () => {
     await queueService.clearRedis();
   });

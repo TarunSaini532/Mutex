@@ -7,9 +7,17 @@ import RedisMock from 'ioredis-mock';
 const isTest = process.env.USE_MOCK_REDIS === 'true';
 export const redis = isTest ? new (RedisMock as any)() : new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
-// Define scripts
+// Define scripts (check compiled dir first, fall back to src dir in dev/ts-node)
 const loadScript = (filename: string) => {
-  return fs.readFileSync(path.join(__dirname, 'scripts', filename), 'utf8');
+  const primaryPath = path.join(__dirname, 'scripts', filename);
+  if (fs.existsSync(primaryPath)) {
+    return fs.readFileSync(primaryPath, 'utf8');
+  }
+  const fallbackPath = path.join(__dirname, '..', '..', 'src', 'redis', 'scripts', filename);
+  if (fs.existsSync(fallbackPath)) {
+    return fs.readFileSync(fallbackPath, 'utf8');
+  }
+  return fs.readFileSync(primaryPath, 'utf8');
 };
 
 redis.defineCommand('callNext', {
@@ -56,62 +64,16 @@ declare module 'ioredis' {
 
 export const queueService = {
   async callNext(panelId: string, interviewerId: string): Promise<string | null> {
-    if (isTest) {
-      const pKey = `panel:${panelId}`;
-      const status = await redis.hget(pKey, 'status');
-      if (status !== 'idle') return null;
-      const role = await redis.hget(pKey, 'role');
-      const round = await redis.hget(pKey, 'round');
-      if (!role || !round) return null;
-      
-      const qKey = `waiting:${role}:${round}`;
-      // ZPOPMIN equivalent in ioredis-mock since zpopmin might not be supported:
-      const members = await redis.zrange(qKey, 0, 0);
-      if (members && members.length > 0) {
-        const studentId = members[0];
-        await redis.zrem(qKey, studentId);
-        await redis.hset(pKey, 'status', 'busy');
-        await redis.hset(pKey, 'currentStudentId', studentId);
-        return studentId;
-      }
-      return null;
-    }
     const result = await (redis as any).callNext(`panel:${panelId}`, interviewerId);
     return typeof result === 'string' ? result : null;
   },
 
   async manualOverride(panelId: string, queueKey: string, studentId: string, queueType: 'waiting' | 'onhold'): Promise<string> {
-    if (isTest) {
-      const pKey = `panel:${panelId}`;
-      const status = await redis.hget(pKey, 'status');
-      if (status !== 'idle') return 'ERR_PANEL_BUSY';
-      
-      if (queueType === 'waiting') {
-        const score = await redis.zscore(queueKey, studentId);
-        if (!score) return 'ERR_STUDENT_NOT_WAITING';
-        await redis.zrem(queueKey, studentId);
-      } else {
-        const isMember = await redis.sismember(queueKey, studentId);
-        if (!isMember) return 'ERR_STUDENT_NOT_WAITING';
-        await redis.srem(queueKey, studentId);
-      }
-
-      await redis.hset(pKey, 'status', 'busy', 'currentStudentId', studentId);
-      return 'OK';
-    }
     const result = await (redis as any).manualOverride(`panel:${panelId}`, queueKey, studentId, queueType);
     return result;
   },
 
   async togglePause(panelId: string): Promise<string> {
-    if (isTest) {
-      const pKey = `panel:${panelId}`;
-      const status = await redis.hget(pKey, 'status');
-      if (status === 'busy') return 'busy';
-      const newStatus = status === 'paused' ? 'idle' : 'paused';
-      await redis.hset(pKey, 'status', newStatus);
-      return newStatus;
-    }
     const result = await (redis as any).togglePause(`panel:${panelId}`);
     return result;
   },
@@ -126,23 +88,6 @@ export const queueService = {
   },
 
   async recordResultCascade(panelId: string, expectedStudentId: string, result: 'pass' | 'reject', nextRoundQueueKey: string | null, interviewerId: string): Promise<boolean> {
-    if (isTest) {
-      const pKey = `panel:${panelId}`;
-      const currentStudentId = await redis.hget(pKey, 'currentStudentId');
-      if (currentStudentId !== expectedStudentId) return false;
-      
-      if (interviewerId) {
-        await redis.sadd(`student:${expectedStudentId}:seenBy`, interviewerId);
-      }
-
-      await redis.hset(pKey, 'status', 'idle');
-      await redis.hdel(pKey, 'currentStudentId');
-      
-      if (result === 'pass' && nextRoundQueueKey) {
-        await redis.zadd(nextRoundQueueKey, Date.now(), expectedStudentId);
-      }
-      return true;
-    }
     const res = await (redis as any).recordResultCascade(
       `panel:${panelId}`,
       nextRoundQueueKey || '',
@@ -152,11 +97,11 @@ export const queueService = {
     );
     return !!res;
   },
-  
+
   async addStudentToBack(role: string, round: string, studentId: string): Promise<void> {
     await redis.zadd(`waiting:${role}:${round}`, Date.now(), studentId);
   },
-  
+
   async initializePanel(panelId: string, role: string, round: string): Promise<void> {
     await redis.hmset(`panel:${panelId}`, {
       role,
@@ -166,9 +111,12 @@ export const queueService = {
   },
 
   async clearRedis(): Promise<void> {
+    if (process.env.NODE_ENV !== 'test') {
+      throw new Error('Refusing clearRedis(): NODE_ENV must be "test"');
+    }
     await redis.flushdb();
   },
-  
+
   async getPanelStatus(panelId: string): Promise<any> {
     return redis.hgetall(`panel:${panelId}`);
   }

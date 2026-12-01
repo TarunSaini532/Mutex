@@ -28,7 +28,7 @@ export async function proxy(request: NextRequest) {
       if (pathname.startsWith('/spc') && payload.role !== 'spc') {
         return NextResponse.redirect(new URL('/staff/login', request.url));
       }
-    } catch (e) {
+    } catch {
       const response = NextResponse.redirect(new URL('/staff/login', request.url));
       response.cookies.delete('mutex_token'); 
       return response;

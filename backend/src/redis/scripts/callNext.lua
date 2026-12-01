@@ -18,7 +18,11 @@ if not role or not round then
     return nil
 end
 
--- 3. Scan the next 10 students from the waiting queue
+-- 3. Fetch up to 10 students from the front of the queue
+-- O(k)=10 is a deliberate bound on Lua script runtime to avoid blocking Redis's single execution thread.
+-- Trade-off: If all 10 candidates at the front of the queue have already been interviewed by this
+-- interviewer, the script returns nil. In multi-panel rounds, other panels concurrently drain those
+-- students; in single-panel rounds, this causes starvation/idling until coordinator manualOverride intervenes.
 local queueKey = 'waiting:' .. role .. ':' .. round
 local members = redis.call('ZRANGE', queueKey, 0, 9)
 

@@ -26,6 +26,7 @@ export function NavBar({ role, label, sublabel }: NavBarProps) {
 
   const handleLogout = () => {
     localStorage.removeItem('mutex_token');
+    document.cookie = 'mutex_token=; path=/; max-age=0; SameSite=Lax';
     logout();
     router.push(LOGOUT_ROUTES[role]);
   };

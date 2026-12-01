@@ -27,6 +27,7 @@ model Role {
   rounds   Round[]
   panels   Panel[]
   students Student[]
+  eligibilities InterviewerEligibility[]
 }
 
 model Round {
@@ -41,6 +42,7 @@ model Round {
   panels      Panel[]
   students    Student[]
   reviews     Review[]
+  eligibilities InterviewerEligibility[]
 }
 
 model Panel {
@@ -73,6 +75,19 @@ model Interviewer {
   panels         Panel[]
   reviews        Review[]
   pendingDecisions Student[] @relation("PendingDecisions")
+  eligibilities  InterviewerEligibility[]
+}
+
+model InterviewerEligibility {
+  id            String       @id @default(cuid())
+  interviewerId String
+  interviewer   Interviewer  @relation(fields: [interviewerId], references: [id], onDelete: Cascade)
+  roleId        String
+  role          Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  roundId       String?      // null = eligible for ALL rounds under this role
+  round         Round?       @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  // Partial unique indexes enforced via migrations: round-specific (WHERE "roundId" IS NOT NULL) and all-rounds (WHERE "roundId" IS NULL)
 }
 
 model Student {

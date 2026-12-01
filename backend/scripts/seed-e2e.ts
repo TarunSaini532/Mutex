@@ -1,6 +1,11 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+if (process.env.NODE_ENV === 'production') {
+  console.error('FATAL: Seeding dummy credentials is forbidden in production environment.');
+  process.exit(1);
+}
+
 const prisma = new PrismaClient();
 
 async function main() {
@@ -121,6 +126,9 @@ async function main() {
       name: 'Interviewer A',
       company: 'Tech Corp',
       credentialHash: interviewerHash,
+      eligibilities: {
+        create: [{ roleId: role.id, roundId: null }]
+      }
     }
   });
 
@@ -130,6 +138,9 @@ async function main() {
       name: 'Interviewer B',
       company: 'Tech Corp',
       credentialHash: interviewerHash,
+      eligibilities: {
+        create: [{ roleId: role.id, roundId: null }]
+      }
     }
   });
 
@@ -153,4 +164,6 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    const { redis } = require('../src/redis');
+    await redis.quit();
   });

@@ -24,7 +24,7 @@ export const authMiddleware = (allowedRoles: string[]) => {
     const token = authHeader.split(' ')[1];
     try {
       const payload = jwt.verify(token, JWT_SECRET) as AuthPayload;
-      
+
       if (!allowedRoles.includes(payload.role)) {
         return res.status(403).json({ error: 'Forbidden: Insufficient role' });
       }
@@ -35,7 +35,7 @@ export const authMiddleware = (allowedRoles: string[]) => {
           return res.status(403).json({ error: 'Forbidden: Cannot access other student data' });
         }
       }
-      
+
       // Also check body if studentId is passed there (e.g., POST/PUT requests)
       if (payload.role === 'student' && req.body && req.body.studentId) {
         if (payload.studentId !== req.body.studentId) {
@@ -43,15 +43,11 @@ export const authMiddleware = (allowedRoles: string[]) => {
         }
       }
 
-      // Strict scoping for interviewer
-      if (payload.role === 'interviewer' && req.params.panelId) {
-        if (payload.panelId !== req.params.panelId) {
-          return res.status(403).json({ error: 'Forbidden: Cannot access other panel data' });
-        }
-      }
-      if (payload.role === 'interviewer' && req.body && req.body.panelId) {
-        if (payload.panelId !== req.body.panelId) {
-          return res.status(403).json({ error: 'Forbidden: Cannot access other panel data' });
+      // Strict scoping for interviewer: an interviewer can only act on their assigned panel
+      if (payload.role === 'interviewer') {
+        const targetPanel = req.params?.panelId || req.body?.panelId;
+        if (targetPanel && payload.panelId && targetPanel !== payload.panelId) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot access other panel data' });
         }
       }
 

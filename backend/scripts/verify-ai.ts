@@ -21,7 +21,7 @@ async function verifyAI() {
     const res = await fetch(`${API_URL}/auth/staff/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'coord@test.com', password: 'password123' })
+      body: JSON.stringify({ email: 'coord@chitkara.edu.in', password: 'password123' })
     }).then(r => r.json()) as any;
     coordToken = res.token;
   } catch (err) {}
@@ -33,8 +33,8 @@ async function verifyAI() {
 
   console.log('Coordinator token retrieved.');
 
-  // Create some fake reviews for a student in this drive
-  const student = await prisma.student.findFirst({ where: { status: 'passed' } }) || await prisma.student.findFirst();
+  // Create sample review for a student in this drive
+  const student = await prisma.student.findFirst({ where: { status: 'shortlisted' } }) || await prisma.student.findFirst();
   if (student) {
     await prisma.review.create({
       data: {

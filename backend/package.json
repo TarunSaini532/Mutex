@@ -4,8 +4,9 @@
   "main": "index.js",
   "scripts": {
     "dev": "nodemon --exec ts-node src/server.ts",
-    "build": "tsc",
+    "build": "tsc && node scripts/copy-assets.js",
     "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit && tsc -p tests/tsconfig.json --noEmit",
     "test": "jest --runInBand"
   },
   "keywords": [],

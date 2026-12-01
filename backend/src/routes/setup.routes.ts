@@ -15,7 +15,8 @@ import {
   updateRole,
   syncRounds,
   syncPanels,
-  getDriveResults
+  getDriveResults,
+  updateInterviewerEligibility
 } from '../controllers/setup.controller';
 
 const router = Router();
@@ -38,5 +39,6 @@ router.post('/students/bulk', bulkImportStudents);
 router.post('/staff', createStaff);
 router.post('/interviewers/bulk', createInterviewersBulk);
 router.put('/drives/:driveId/panels/assignments', assignInterviewers);
+router.put('/drives/:driveId/interviewers/:interviewerId/eligibility', updateInterviewerEligibility);
 
 export default router;

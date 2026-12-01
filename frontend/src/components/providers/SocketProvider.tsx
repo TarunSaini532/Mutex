@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { useAppStore } from '@/store';
+import { useAppStore, DriveState, StudentState } from '@/store';
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const { auth, setConnectionState, setDriveState, setStudentState } = useAppStore();
@@ -27,7 +27,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         useAppStore.getState().logout();
       }
-    }).catch(err => console.error('Auth validation failed', err));
+    }).catch(err => {
+      console.warn(`[SocketProvider] Backend unreachable at ${url}:`, err.message);
+    });
 
     setConnectionState('connecting');
     
@@ -47,12 +49,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setConnectionState('connected');
       
       // Request initial state upon connection
-      socket.emit('sync:full_state', (response: any) => {
-        if (response?.success) {
+      socket.emit('sync:full_state', (response: { success?: boolean; data?: StudentState | DriveState }) => {
+        if (response?.success && response.data) {
           if (auth.role === 'student') {
-            setStudentState(response.data);
+            setStudentState(response.data as StudentState);
           } else {
-            setDriveState(response.data);
+            setDriveState(response.data as DriveState);
           }
         }
       });
@@ -80,14 +82,19 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    socket.on('panel:state_changed', (payload: { panelId: string, status: 'idle' | 'busy', currentStudentId: string | null }) => {
+    socket.on('panel:state_changed', (payload: { panelId: string; status?: 'idle' | 'busy'; currentStudentId?: string | null; roleId?: string; roundId?: string }) => {
       if (auth.role !== 'student') {
-        // Need to update the zustand store directly
         useAppStore.setState((state) => {
           if (!state.driveState) return state;
-          const panels = state.driveState.panels.map(p => 
-            p.id === payload.panelId 
-              ? { ...p, status: payload.status, currentStudentId: payload.currentStudentId }
+          const panels = state.driveState.panels.map(p =>
+            p.id === payload.panelId
+              ? {
+                  ...p,
+                  ...(payload.status !== undefined ? { status: payload.status } : {}),
+                  ...(payload.currentStudentId !== undefined ? { currentStudentId: payload.currentStudentId } : {}),
+                  ...(payload.roleId !== undefined ? { roleId: payload.roleId } : {}),
+                  ...(payload.roundId !== undefined ? { roundId: payload.roundId } : {}),
+                }
               : p
           );
           return { driveState: { ...state.driveState, panels } };
@@ -95,12 +102,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    socket.on('student:status_changed', (payload: any) => {
+    socket.on('student:status_changed', (payload: { studentId: string; status: string; currentPanelId?: string | null; panelJoinedAt?: string | null }) => {
       if (auth.role === 'student') {
         if (payload.studentId === auth.studentId) {
            useAppStore.setState((state) => {
              if (!state.studentState) return state;
-             return { studentState: { ...state.studentState, status: payload.status, currentPanelId: payload.currentPanelId, panelJoinedAt: payload.panelJoinedAt } };
+             return { studentState: { ...state.studentState, status: payload.status, currentPanelId: payload.currentPanelId ?? state.studentState.currentPanelId, panelJoinedAt: payload.panelJoinedAt ?? state.studentState.panelJoinedAt } };
            });
         }
       } else {
@@ -108,7 +115,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
           if (!state.driveState || !state.driveState.students) return state;
           const students = state.driveState.students.map(s => 
             s.id === payload.studentId
-              ? { ...s, status: payload.status, currentPanelId: payload.currentPanelId, panelJoinedAt: payload.panelJoinedAt, updatedAt: new Date().toISOString() }
+              ? { ...s, status: payload.status, currentPanelId: payload.currentPanelId ?? s.currentPanelId, panelJoinedAt: payload.panelJoinedAt ?? s.panelJoinedAt, updatedAt: new Date().toISOString() }
               : s
           );
           return { driveState: { ...state.driveState, students } };
@@ -120,7 +127,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [auth.token, auth.role, setConnectionState, setDriveState, setStudentState]);
+  }, [auth.token, auth.role, auth.studentId, setConnectionState, setDriveState, setStudentState]);
 
   return <>{children}</>;
 }

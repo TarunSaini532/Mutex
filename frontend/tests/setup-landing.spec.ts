@@ -42,18 +42,16 @@ test('Capture Drive Management Landing Screenshot', async ({ page }) => {
   await page.click('button[type="submit"]');
   await page.waitForURL('**/coordinator');
 
-  // Verify Telemetry empty state
-  await expect(page.locator('text=No Active Drive Running')).toBeVisible();
-
-  // Go to System Setup
-  await page.click('button:has-text("System Setup")');
-  await page.waitForTimeout(2000); // Wait for fetch
+  // Verify Drive Management hub loads with both ended drives
+  await expect(page.locator('text=Drive Management')).toBeVisible();
+  await expect(page.locator('text=ENDED')).toHaveCount(2);
 
   // Screenshot landing view
   await page.screenshot({ path: 'screenshots/landing-view.png' });
 
-  // Start new drive
-  await page.click('button:has-text("Start New Placement Drive")');
-  await page.waitForTimeout(1000);
-  await expect(page.locator('text=Initialize Drive')).toBeVisible();
+  // Create a new drive and enter setup wizard
+  await page.click('button:has-text("New Drive")');
+  await page.waitForURL(/\/coordinator\/drive\/.+/);
+  await expect(page.getByRole('heading', { name: 'System Setup' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Role Provisioning' })).toBeVisible();
 });
