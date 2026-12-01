@@ -48,7 +48,13 @@ export default function StaffLogin() {
         panelId: data.data.assignedPanelId,
       });
 
-      if (data.data.role === 'coordinator') {
+      const redirectParam =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') : null;
+      const safeRedirect = redirectParam && redirectParam.startsWith('/display') ? redirectParam : null;
+
+      if (safeRedirect && (data.data.role === 'coordinator' || data.data.role === 'spc' || data.data.role === 'readonly')) {
+        router.push(safeRedirect);
+      } else if (data.data.role === 'coordinator') {
         router.push('/coordinator');
       } else if (data.data.role === 'spc') {
         router.push('/spc');
@@ -79,7 +85,8 @@ export default function StaffLogin() {
             <div className="mb-6 p-2.5 bg-zinc-900/60 border border-zinc-800 text-xs font-mono text-zinc-400 flex justify-between items-center">
               <span>Demo: <span className="text-cyan-400">coord@chitkara.edu.in</span> / <span className="text-zinc-300">password123</span></span>
               <button 
-                type="button" 
+                type="button"
+                suppressHydrationWarning
                 onClick={() => { setEmail('coord@chitkara.edu.in'); setPassword('password123'); }}
                 className="text-[10px] text-cyan-400 hover:text-cyan-300 underline uppercase tracking-wider"
               >
@@ -105,6 +112,7 @@ export default function StaffLogin() {
                 <input
                   type="email"
                   required
+                  suppressHydrationWarning
                   className="w-full bg-[#09090b] border border-zinc-800 px-4 py-3 focus:outline-none focus:border-cyan-700 transition-colors text-zinc-100 placeholder-zinc-700"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -116,6 +124,7 @@ export default function StaffLogin() {
                 <input
                   type="password"
                   required
+                  suppressHydrationWarning
                   className="w-full bg-[#09090b] border border-zinc-800 px-4 py-3 focus:outline-none focus:border-cyan-700 transition-colors text-zinc-100 placeholder-zinc-700"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -124,6 +133,7 @@ export default function StaffLogin() {
               </div>
               <button
                 type="submit"
+                suppressHydrationWarning
                 disabled={loading}
                 className="w-full bg-[#06B6D4] hover:bg-[#0891b2] text-[#09090b] font-bold px-4 py-3 transition-colors flex items-center justify-center disabled:opacity-50 mt-4 shadow-[0_0_15px_rgba(6,182,212,0.2)]"
               >

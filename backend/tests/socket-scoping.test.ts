@@ -154,4 +154,43 @@ describe('Socket.IO Authorization & Display Wire PII Isolation', () => {
     expect(wire).not.toContain(SEEDED_INT_NAME);
     expect(wire).not.toContain('Pass note');
   });
+
+  it('scopes sync:full_state to requested company driveId and lists drives without leaking PII on readonly socket', async () => {
+    const secondDrive = await prisma.drive.create({
+      data: { name: 'Second Company Drive', date: new Date(Date.now() - 86400000), driveStatus: 'ended' }
+    });
+    const secondRole = await prisma.role.create({ data: { driveId: secondDrive.id, name: 'PM' } });
+    const secondRound = await prisma.round.create({ data: { driveId: secondDrive.id, roleId: secondRole.id, roundNumber: 1, name: 'Product Round', isFinal: true } });
+    await prisma.panel.create({
+      data: { driveId: secondDrive.id, roleId: secondRole.id, roundId: secondRound.id, label: 'Second Co Panel', status: 'idle', active: false }
+    });
+
+    const displayToken = jwt.sign({ role: 'readonly', id: 'display_board' }, JWT_SECRET);
+    const displayClient = Client(`http://localhost:${port}`, { auth: { token: displayToken }, transports: ['websocket'] });
+
+    await new Promise<void>((resolve, reject) => {
+      displayClient.on('connect', resolve);
+      displayClient.on('connect_error', reject);
+    });
+
+    const scopedSync: any = await new Promise((resolve) => {
+      displayClient.emit('sync:full_state', { driveId: secondDrive.id }, (res: any) => resolve(res));
+    });
+
+    displayClient.disconnect();
+
+    expect(scopedSync.success).toBe(true);
+    expect(scopedSync.data.drive?.id).toBe(secondDrive.id);
+    expect(scopedSync.data.drive?.name).toBe('Second Company Drive');
+    expect(Array.isArray(scopedSync.data.drives)).toBe(true);
+    expect(scopedSync.data.drives.length).toBeGreaterThanOrEqual(2);
+    expect(scopedSync.data.panels).toHaveLength(1);
+    expect(scopedSync.data.panels[0].label).toBe('Second Co Panel');
+    expect(scopedSync.data.students).toBeUndefined();
+    expect(scopedSync.data.panels[0].currentStudentId).toBeUndefined();
+    expect(scopedSync.data.panels[0].interviewer).toBeUndefined();
+    const wire = JSON.stringify(scopedSync);
+    expect(wire).not.toContain(SEEDED_NAME);
+    expect(wire).not.toContain(SEEDED_EMAIL);
+  });
 });

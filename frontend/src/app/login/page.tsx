@@ -61,6 +61,7 @@ export default function StudentLogin() {
               <span>Demo: <span className="text-cyan-400">21BCS101</span> / <span className="text-zinc-300">123456</span></span>
               <button 
                 type="button" 
+                suppressHydrationWarning
                 onClick={() => { setRollNo('21BCS101'); setPin('123456'); }}
                 className="text-[10px] text-cyan-400 hover:text-cyan-300 underline uppercase tracking-wider"
               >
@@ -80,6 +81,7 @@ export default function StudentLogin() {
                 <input
                   type="text"
                   required
+                  suppressHydrationWarning
                   className="w-full bg-[#09090b] border border-zinc-800 px-4 py-3 focus:outline-none focus:border-cyan-700 transition-colors text-zinc-100 placeholder-zinc-700 uppercase"
                   value={rollNo}
                   onChange={(e) => setRollNo(e.target.value.toUpperCase())}
@@ -95,6 +97,7 @@ export default function StudentLogin() {
                   pattern="[0-9]*"
                   required
                   maxLength={6}
+                  suppressHydrationWarning
                   className="w-full bg-[#09090b] border border-zinc-800 px-4 py-3 focus:outline-none focus:border-cyan-700 transition-colors text-zinc-100 placeholder-zinc-700 tracking-[0.5em] font-mono"
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
@@ -103,6 +106,7 @@ export default function StudentLogin() {
               </div>
               <button
                 type="submit"
+                suppressHydrationWarning
                 disabled={loading}
                 className="w-full bg-[#06B6D4] hover:bg-[#0891b2] text-[#09090b] font-bold px-4 py-3 transition-colors flex items-center justify-center disabled:opacity-50 mt-4 shadow-[0_0_15px_rgba(6,182,212,0.2)]"
               >

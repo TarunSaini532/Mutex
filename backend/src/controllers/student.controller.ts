@@ -9,7 +9,11 @@ export const getAggregateStats = async (req: Request, res: Response) => {
 
     const student = await prisma.student.findUnique({
       where: { id: studentId },
-      include: { role: true, currentRound: true }
+      include: {
+        role: { include: { drive: { select: { id: true, name: true, driveStatus: true } } } },
+        currentRound: true,
+        currentPanel: { select: { id: true, label: true } },
+      }
     });
 
     if (!student) return res.status(404).json({ success: false, error: 'Student not found' });
@@ -21,22 +25,22 @@ export const getAggregateStats = async (req: Request, res: Response) => {
     const total = allStudents.length;
     const shortlisted = allStudents.filter(s => s.status === 'shortlisted').length;
     const rejected = allStudents.filter(s => s.status === 'rejected').length;
-    const inProgress = allStudents.filter(s => 
+    const inProgress = allStudents.filter(s =>
       ['waiting', 'called', 'in_progress', 'on_hold'].includes(s.status)
     ).length;
 
     const activePanels = await prisma.panel.findMany({
-      where: { 
-        active: true, 
+      where: {
+        active: true,
         currentStudentId: { not: null },
-        round: { roleId: student.roleId } 
+        round: { roleId: student.roleId }
       },
       include: { round: true }
     });
 
     let currentRoundName = student.currentRound?.name || 'N/A';
     if (activePanels.length > 0) {
-      currentRoundName = activePanels[0].round?.name || currentRoundName; 
+      currentRoundName = activePanels[0].round?.name || currentRoundName;
     }
 
     let queuePosition: number | null = null;
@@ -57,6 +61,9 @@ export const getAggregateStats = async (req: Request, res: Response) => {
         inProgress,
         currentRound: currentRoundName,
         roleName: student.role?.name || 'Unknown Role',
+        driveName: student.role?.drive?.name || null,
+        driveStatus: student.role?.drive?.driveStatus || null,
+        currentPanelLabel: student.currentPanel?.label || null,
         queuePosition
       }
     });

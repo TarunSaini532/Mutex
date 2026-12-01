@@ -7,6 +7,9 @@ interface DriveResultRow {
   rollNo: string;
   name: string;
   status: string;
+  role?: string | null;
+  currentRound?: string | null;
+  currentPanel?: string | null;
   aiSummary: string | null;
 }
 
@@ -119,7 +122,14 @@ export default function ResultsTab({ driveId }: { driveId: string }) {
               sortedResults.map((s, idx) => (
                 <tr key={idx} className="hover:bg-zinc-800/20 transition-colors">
                   <td className="px-6 py-4 font-mono text-zinc-300">{s.rollNo}</td>
-                  <td className="px-6 py-4 text-white font-medium">{s.name}</td>
+                  <td className="px-6 py-4 text-white font-medium">
+                    <div>{s.name}</div>
+                    {(s.role || s.currentRound) && (
+                      <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                        {[s.role, s.currentRound, s.currentPanel].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-6 py-4">
                     <span className={`px-2 py-1 text-[10px] font-mono font-bold rounded-sm ${s.status === 'shortlisted' ? 'bg-emerald-500/10 text-emerald-400' :
                       s.status === 'rejected' ? 'bg-red-500/10 text-red-400' :

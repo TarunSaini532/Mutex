@@ -103,9 +103,10 @@ export const reassignPanelRole = async (req: Request, res: Response) => {
     });
 
     // 4. WebSocket Broadcast
-    broadcastEvent('panel:state_changed', { 
-      panelId, 
-      roleId: newRole, 
+    broadcastEvent('panel:state_changed', {
+      driveId: panel.driveId,
+      panelId,
+      roleId: newRole,
       roundId: newRound,
       status: 'idle'
     });

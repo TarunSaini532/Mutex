@@ -14,10 +14,13 @@ import { redis } from './redis';
 
 dotenv.config();
 
-const FRONTEND_ORIGIN = process.env.FRONTEND_URL || 'http://localhost:3000';
+const allowedOrigins = process.env.FRONTEND_URL
+  ? process.env.FRONTEND_URL.split(',').map((origin) => origin.trim()).filter(Boolean)
+  : ['http://localhost:3000', 'http://127.0.0.1:3000'];
+const corsOrigin = allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins;
 
 const app = express();
-app.use(cors({ origin: FRONTEND_ORIGIN, credentials: true }));
+app.use(cors({ origin: corsOrigin, credentials: true }));
 app.use(express.json());
 
 // Setup API Routes
@@ -45,7 +48,7 @@ const server = http.createServer(app);
 // Setup Socket.io
 const io = new Server(server, {
   cors: {
-    origin: FRONTEND_ORIGIN,
+    origin: corsOrigin,
     methods: ['GET', 'POST'],
     credentials: true
   }

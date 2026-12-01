@@ -9,6 +9,7 @@ datasource db {
 
 model Drive {
   id           String        @id @default(cuid())
+  name         String?
   date         DateTime
   driveStatus  String        @default("setup") // setup, live, ended
   roles        Role[]

@@ -27,6 +27,15 @@ interface UpNextCandidate {
   rollNo: string;
 }
 
+interface PanelContextInfo {
+  panelLabel?: string | null;
+  company?: string | null;
+  driveName?: string | null;
+  roleName?: string | null;
+  roundName?: string | null;
+  roundNumber?: number | null;
+}
+
 export default function InterviewerDashboard() {
   const router = useRouter();
   const { auth, _hasHydrated } = useAppStore();
@@ -34,6 +43,7 @@ export default function InterviewerDashboard() {
   const [student, setStudent] = useState<ActiveStudentDetail | null>(null);
   const [upNext, setUpNext] = useState<UpNextCandidate[]>([]);
   const [panelStatus, setPanelStatus] = useState<string>('idle');
+  const [panelContext, setPanelContext] = useState<PanelContextInfo | null>(null);
   const [pendingStudents, setPendingStudents] = useState<UpNextCandidate[]>([]);
   const [showPending, setShowPending] = useState(false);
   const [warningMsg, setWarningMsg] = useState('');
@@ -80,6 +90,7 @@ export default function InterviewerDashboard() {
       const json = await res.json();
       setPanelStatus(json.panelStatus || 'idle');
       setUpNext(json.upNext || []);
+      if (json.panelContext) setPanelContext(json.panelContext);
       setTimeout(() => {
         setStudent((prev) => {
           if (prev?.id !== json.data?.id) {
@@ -272,7 +283,15 @@ export default function InterviewerDashboard() {
     <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col font-sans selection:bg-cyan-900 selection:text-cyan-50 relative">
       <div className="absolute inset-0 pointer-events-none z-0 bg-ops-grid" />
       <div className="relative z-10 flex flex-col min-h-screen">
-        <NavBar role="interviewer" label="Interviewer Console" sublabel={`PNL.${auth.panelId?.slice(-4).toUpperCase()}`} />
+        <NavBar
+          role="interviewer"
+          label={panelContext?.panelLabel || 'Interviewer Console'}
+          sublabel={
+            panelContext
+              ? [panelContext.driveName || panelContext.company, panelContext.roundName].filter(Boolean).join(' · ')
+              : `PNL.${auth.panelId?.slice(-4).toUpperCase()}`
+          }
+        />
 
         <main className="flex-1 max-w-6xl mx-auto w-full px-8 py-10 relative">
         {warningMsg && <div className="bg-[#eab308] text-black px-4 py-3 font-bold mb-6 text-sm border border-yellow-600 shadow-lg">{warningMsg}</div>}

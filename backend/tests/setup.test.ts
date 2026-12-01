@@ -333,11 +333,14 @@ describe('Setup API (Phase 4)', () => {
     expect(reopened.rounds.map((r: { name: string }) => r.name)).toEqual(['Technical', 'HR']);
     expect(reopened.panels.length).toBe(3);
     expect(reopened.panels.every((p: { roundId: string | null }) => Boolean(p.roundId))).toBe(true);
-    expect(reopened.panels.some((p: { id: string; interviewerId: string | null }) => p.id === p2Id && p.interviewerId === int1Id)).toBe(true);
+    expect(reopened.panels.some((p: { id: string; interviewerId: string | null; interviewer?: { name: string } | null }) => p.id === p2Id && p.interviewerId === int1Id && p.interviewer?.name === 'Int 1')).toBe(true);
     expect(reopened.panels.some((p: { id: string; interviewerId: string | null }) => p.id === p3Id && p.interviewerId === int2Id)).toBe(true);
     expect(reopened.interviewers.length).toBe(5);
     expect(reopened.interviewers[0].credentialHash).toBeUndefined();
     expect(Array.isArray(reopened.interviewers[0].eligibilities)).toBe(true);
+    expect(Array.isArray(reopened.students)).toBe(true);
+    expect(reopened.students.length).toBe(2);
+    expect(reopened.students[0].credential).toBeUndefined();
   });
 
   it('should leave counts unchanged with zero duplicates when reopening and re-saving without changes', async () => {
@@ -464,5 +467,66 @@ describe('Setup API (Phase 4)', () => {
       .send({ driveId, students });
     expect(res.status).toBe(400);
     expect(res.body.error).toContain('Foreign key constraint failed');
+  });
+
+  describe('Drive naming and cross-drive isolation', () => {
+    let secondDriveId: string;
+
+    it('should allow creating and renaming a named setup drive while another drive is live', async () => {
+      const createRes = await request(app)
+        .post('/api/setup/drives')
+        .set('Authorization', `Bearer ${coordinatorToken}`)
+        .send({ date: new Date(), name: 'Atlassian Campus Drive' });
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.data.name).toBe('Atlassian Campus Drive');
+      expect(createRes.body.data.driveStatus).toBe('setup');
+      secondDriveId = createRes.body.data.id;
+
+      const renameRes = await request(app)
+        .put(`/api/setup/drives/${secondDriveId}`)
+        .set('Authorization', `Bearer ${coordinatorToken}`)
+        .send({ name: 'Atlassian India Drive' });
+      expect(renameRes.status).toBe(200);
+      expect(renameRes.body.data.name).toBe('Atlassian India Drive');
+
+      const listRes = await request(app)
+        .get('/api/setup/drives')
+        .set('Authorization', `Bearer ${coordinatorToken}`);
+      expect(listRes.status).toBe(200);
+      const found = listRes.body.data.find((d: { id: string }) => d.id === secondDriveId);
+      expect(found?.name).toBe('Atlassian India Drive');
+    });
+
+    it('should reject cross-drive updateRole, syncRounds, and syncPanels with another drive roleId', async () => {
+      const resUpdateRole = await request(app)
+        .put(`/api/setup/roles/${roleId}`)
+        .set('Authorization', `Bearer ${coordinatorToken}`)
+        .send({ driveId: secondDriveId, name: 'Hijacked Role' });
+      expect(resUpdateRole.status).toBe(400);
+      expect(resUpdateRole.body.error).toContain('Role does not belong to this drive');
+
+      const resSyncRounds = await request(app)
+        .put(`/api/setup/drives/${secondDriveId}/rounds`)
+        .set('Authorization', `Bearer ${coordinatorToken}`)
+        .send({ roleId, rounds: [{ name: 'Technical', isFinal: true }] });
+      expect(resSyncRounds.status).toBe(400);
+      expect(resSyncRounds.body.error).toContain('Role does not belong to this drive');
+
+      const resSyncPanels = await request(app)
+        .put(`/api/setup/drives/${secondDriveId}/panels`)
+        .set('Authorization', `Bearer ${coordinatorToken}`)
+        .send({ roleId, panels: [{ label: 'Panel X', roundId }] });
+      expect(resSyncPanels.status).toBe(400);
+      expect(resSyncPanels.body.error).toContain('Role does not belong to this drive');
+    });
+
+    it('should still reject launching a second drive live while one is already live', async () => {
+      const statusRes = await request(app)
+        .put(`/api/setup/drives/${secondDriveId}/status`)
+        .set('Authorization', `Bearer ${coordinatorToken}`)
+        .send({ driveStatus: 'live' });
+      expect(statusRes.status).toBe(400);
+      expect(statusRes.body.error).toContain('Another drive is currently live');
+    });
   });
 });

@@ -55,6 +55,8 @@ return res.status(200).json({
   }
 };
 
+const DRIVE_STATUS_PRIORITY: Record<string, number> = { live: 0, setup: 1, ended: 2 };
+
 export const loginStudent = async (req: Request, res: Response) => {
   try {
     const { rollNo, password } = req.body;
@@ -62,11 +64,17 @@ export const loginStudent = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Roll number and PIN are required' });
     }
 
-    const student = await prisma.student.findFirst({
+    const candidates = await prisma.student.findMany({
       where: { rollNo },
-      include: { credential: true }
+      include: {
+        credential: true,
+        role: { include: { drive: { select: { driveStatus: true } } } }
+      },
+      orderBy: { createdAt: 'desc' }
     });
+    candidates.sort((a, b) => (DRIVE_STATUS_PRIORITY[a.role.drive.driveStatus] ?? 9) - (DRIVE_STATUS_PRIORITY[b.role.drive.driveStatus] ?? 9));
 
+    const student = candidates[0];
     if (!student || !student.credential) {
       return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
@@ -112,22 +120,32 @@ export const loginInterviewer = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Name and password are required' });
     }
 
-    const interviewer = await prisma.interviewer.findFirst({
-      where: { name }
+    const candidates = await prisma.interviewer.findMany({
+      where: { name },
+      include: { drive: { select: { driveStatus: true } } },
+      orderBy: { id: 'desc' }
     });
+    candidates.sort((a, b) => (DRIVE_STATUS_PRIORITY[a.drive.driveStatus] ?? 9) - (DRIVE_STATUS_PRIORITY[b.drive.driveStatus] ?? 9));
+
+    let interviewer = null;
+    for (const candidate of candidates) {
+      if (await bcrypt.compare(password, candidate.credentialHash)) {
+        interviewer = candidate;
+        break;
+      }
+    }
 
     if (!interviewer) {
       return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
-    const isMatch = await bcrypt.compare(password, interviewer.credentialHash);
-    if (!isMatch) {
-      return res.status(401).json({ success: false, error: 'Invalid credentials' });
-    }
-
     // Look up panel assignment server-side, never trust client input
     const panel = await prisma.panel.findFirst({
-      where: { interviewerId: interviewer.id, active: true }
+      where: {
+        interviewerId: interviewer.id,
+        active: true,
+        drive: { driveStatus: { not: 'ended' } }
+      }
     });
 
     if (!panel) {

@@ -17,6 +17,8 @@ export default function StudentPortal() {
     inProgress: number;
     currentRound: string;
     roleName: string;
+    driveName?: string | null;
+    currentPanelLabel?: string | null;
     queuePosition: number | null;
   } | null>(null);
 
@@ -81,7 +83,9 @@ export default function StudentPortal() {
         <NavBar
           role="student"
           label={studentState?.name || 'Student'}
-          sublabel={studentState?.rollNo}
+          sublabel={
+            [studentState?.rollNo, studentState?.role?.drive?.name || stats?.driveName].filter(Boolean).join(' · ')
+          }
         />
 
         {/* Connection banner */}
@@ -125,8 +129,8 @@ export default function StudentPortal() {
                   </div>
                 )}
                 {status === 'called' && (
-                  <div className={`text-7xl font-bold mt-6 font-mono tracking-widest animate-pulse ${cfg.textClass}`}>
-                    PANEL {studentState.currentPanelId?.slice(-4).toUpperCase()}
+                  <div className={`text-5xl sm:text-7xl font-bold mt-6 font-mono tracking-widest animate-pulse ${cfg.textClass}`}>
+                    {studentState.currentPanel?.label || stats?.currentPanelLabel || `PANEL ${studentState.currentPanelId?.slice(-4).toUpperCase()}`}
                   </div>
                 )}
               </div>
@@ -135,7 +139,7 @@ export default function StudentPortal() {
               {stats && (
                 <div className="border border-zinc-800 bg-zinc-950 p-6">
                   <h3 className="text-xs font-mono uppercase tracking-widest font-bold text-zinc-500 mb-6">
-                    {stats.roleName} — Drive Progress
+                    {[stats.driveName || studentState.role?.drive?.name, stats.roleName].filter(Boolean).join(' — ')} · Drive Progress
                   </h3>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 font-mono">
                     <div>

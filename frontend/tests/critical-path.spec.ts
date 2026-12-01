@@ -31,7 +31,9 @@ test.describe('Critical Path: Call Next', () => {
     await displayPage.waitForURL('**/coordinator');
     await displayPage.goto('/display');
     await expect(displayPage.locator('text=Holding Room Status')).toBeVisible();
-    await expect(displayPage.locator('text=21BCS100')).toBeVisible();
+    await expect(displayPage.getByTestId('display-company-title')).toContainText('Microsoft Placement Drive');
+    await expect(displayPage.getByTestId('display-active-panels').locator('text=21BCS100')).toBeVisible();
+    await expect(displayPage.getByTestId('display-active-panels').locator('text=21BCS101')).toHaveCount(0);
 
     // 3. Interviewer logs in and calls next candidate
     await intPage.goto('/interviewer/login');
@@ -42,8 +44,8 @@ test.describe('Critical Path: Call Next', () => {
 
     await intPage.click('button:has-text("Call Next")');
 
-    // 4. Display board reflects the newly called candidate (Alice / 21BCS101)
-    await expect(displayPage.locator('text=21BCS101')).toBeVisible();
+    // 4. Display board moves Alice (21BCS101) into Active Interview Panels
+    await expect(displayPage.getByTestId('display-active-panels').locator('text=21BCS101')).toBeVisible();
 
     await coordContext.close();
     await intContext.close();

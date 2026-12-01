@@ -12,10 +12,27 @@ export const getCurrentStudent = async (req: Request, res: Response) => {
     
     // Scoping is already enforced partly by auth middleware if passing panelId in params,
     // but here we rely on the token's panelId for implicitly scoped reads.
-    const panel = await prisma.panel.findUnique({ where: { id: panelId } });
+    const panel = await prisma.panel.findUnique({
+      where: { id: panelId },
+      include: {
+        drive: { select: { id: true, name: true, driveStatus: true } },
+        role: { select: { id: true, name: true } },
+        round: { select: { id: true, name: true, roundNumber: true } },
+        interviewer: { select: { id: true, name: true, company: true } },
+      },
+    });
     if (!panel) {
       return res.status(404).json({ success: false, error: 'Panel not found' });
     }
+
+    const panelContext = {
+      panelLabel: panel.label,
+      company: panel.interviewer?.company || panel.drive?.name || null,
+      driveName: panel.drive?.name || null,
+      roleName: panel.role?.name || null,
+      roundName: panel.round?.name || null,
+      roundNumber: panel.round?.roundNumber ?? null,
+    };
 
     const queueKey = `waiting:${panel.roleId}:${panel.roundId}`;
     const upcomingIds = await redis.zrange(queueKey, 0, 4);
@@ -29,7 +46,7 @@ export const getCurrentStudent = async (req: Request, res: Response) => {
     }
 
     if (!panel.currentStudentId) {
-      return res.status(200).json({ success: true, data: null, panelStatus: panel.status, upNext: upNextSorted });
+      return res.status(200).json({ success: true, data: null, panelStatus: panel.status, upNext: upNextSorted, panelContext });
     }
 
     const student = await prisma.student.findUnique({
@@ -41,7 +58,7 @@ export const getCurrentStudent = async (req: Request, res: Response) => {
       }
     });
 
-    return res.status(200).json({ success: true, data: student, panelStatus: panel.status, upNext: upNextSorted });
+    return res.status(200).json({ success: true, data: student, panelStatus: panel.status, upNext: upNextSorted, panelContext });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -254,7 +271,12 @@ export const resolvePendingDecision = async (req: Request, res: Response) => {
     // 4. BROADCASTS
     if (prismaSuccess) {
       const { broadcastEvent, targetedEvent } = require('../services/action.service');
-      broadcastEvent('student:status_changed', { studentId, status: newStatus, round: updatePayload.currentRoundId || student.currentRoundId });
+      broadcastEvent('student:status_changed', {
+        driveId: currentRound?.driveId,
+        studentId,
+        status: newStatus,
+        round: updatePayload.currentRoundId || student.currentRoundId,
+      });
       targetedEvent(studentId, 'student:status_changed', { studentId, status: newStatus, round: updatePayload.currentRoundId || student.currentRoundId });
 
       if (nextRound) {
@@ -294,12 +316,15 @@ export const togglePause = async (req: Request, res: Response) => {
     // 2. Prisma update (with retry logic)
     let retries = 1;
     let prismaSuccess = false;
+    let updatedPanelDriveId: string | undefined;
     while (retries >= 0) {
       try {
-        await prisma.panel.update({
+        const updatedPanel = await prisma.panel.update({
           where: { id: panelId },
-          data: { status: newStatus }
+          data: { status: newStatus },
+          select: { driveId: true }
         });
+        updatedPanelDriveId = updatedPanel.driveId;
         prismaSuccess = true;
         break;
       } catch (err) {
@@ -309,6 +334,11 @@ export const togglePause = async (req: Request, res: Response) => {
         }
         retries--;
       }
+    }
+
+    if (prismaSuccess) {
+      const { broadcastEvent } = require('../services/action.service');
+      broadcastEvent('panel:state_changed', { driveId: updatedPanelDriveId, panelId, status: newStatus });
     }
     
     if (!prismaSuccess) {

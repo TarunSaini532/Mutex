@@ -4,6 +4,7 @@ import {
   getActiveDrive,
   getAllDrives,
   createDrive,
+  updateDrive,
   createRole,
   createRound,
   createPanel,
@@ -27,6 +28,7 @@ router.use(authMiddleware(['coordinator']));
 router.get('/drives/active', getActiveDrive);
 router.get('/drives', getAllDrives);
 router.post('/drives', createDrive);
+router.put('/drives/:id', updateDrive);
 router.put('/drives/:id/status', updateDriveStatus);
 router.get('/drives/:id/results', getDriveResults);
 router.post('/roles', createRole);

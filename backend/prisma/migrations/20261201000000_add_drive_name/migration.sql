@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Drive" ADD COLUMN IF NOT EXISTS "name" TEXT;

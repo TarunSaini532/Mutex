@@ -16,8 +16,8 @@ test.describe('Mutex UI Tests', () => {
   let round2: { id: string };
 
   test.beforeAll(async () => {
-    // Setup initial data for UI tests
-    const drive = await prisma.drive.findFirst();
+    // Setup initial data for UI tests on the active live drive
+    const drive = await prisma.drive.findFirst({ where: { driveStatus: 'live' } });
     if (!drive) throw new Error('Seed drive not found. Run seed-e2e first.');
     driveId = drive.id;
     const role = await prisma.role.findFirst({ where: { driveId } });

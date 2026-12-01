@@ -22,7 +22,8 @@ Mutex/
 │   ├── prisma/
 │   │   ├── schema.prisma          # PostgreSQL schema
 │   │   ├── migrations/            # Ordered SQL migrations (including partial unique indexes)
-│   │   └── seed.js                # Idempotent dev coordinator/SPC bootstrap script
+│   │   ├── seed-helper.js         # Shared default seed data (ended, live & setup drives)
+│   │   └── seed.js                # Idempotent Docker bootstrap script
 │   ├── scripts/                   # Seeding, load-test, AI summary, and diagnostic scripts
 │   ├── src/
 │   │   ├── controllers/           # Auth, setup, action, interviewer, student handlers
@@ -103,7 +104,7 @@ Mutex/
    docker compose up --build -d
    ```
    The backend container automatically applies Prisma migrations on startup.
-3. Bootstrap default staff accounts (`coord@chitkara.edu.in` and `spc@chitkara.edu.in` / `password123`) once:
+3. Bootstrap default staff accounts (`coord@chitkara.edu.in` and `spc@chitkara.edu.in` / `password123`) and default drives (`Google Campus Drive` ended, `Microsoft Placement Drive` live, `Atlassian Campus Drive` setup) when empty:
    ```bash
    docker compose exec backend node prisma/seed.js
    ```
@@ -156,12 +157,13 @@ npx prisma migrate deploy
 npx ts-node scripts/seed-e2e.ts
 ```
 
-Default seeded accounts created by `backend/scripts/seed-e2e.ts` *(blocked automatically in `NODE_ENV=production`)*:
+Default seeded data created by `backend/scripts/seed-e2e.ts` and `backend/prisma/seed.js` *(blocked automatically in `NODE_ENV=production`)*:
 
+- **Default Drives**: `Google Campus Drive` (`ended` with sample reviews & AI summaries), `Microsoft Placement Drive` (`live` with Round 1/2 queues, active panels, hold/shortlist/reject/absent), and `Atlassian Campus Drive` (`setup`)
 - **Coordinator**: `coord@chitkara.edu.in` / `password123`
 - **SPC**: `spc@chitkara.edu.in` / `password123`
-- **Interviewers**: `Interviewer A`, `Interviewer B` / `password123`
-- **Students**: `21BCS100`, `21BCS101` / `123456`
+- **Live Interviewers**: `Interviewer A`, `Interviewer B`, `Meera Nair`, `Vikram Rao` / `password123`
+- **Live Students**: `21BCS100`–`21BCS117` / `123456` *(Historical ended-drive students: `21BCS001`–`21BCS006` / `123456`; Setup drive: `22BCS201`–`22BCS204`)*
 
 ### 5. Run Backend & Frontend
 

@@ -24,6 +24,9 @@ export default function SpcView() {
 
   const panel = driveState?.panels.find(p => p.id === auth.panelId);
   const students = driveState?.students || [];
+  const activeStudent = panel?.currentStudentId
+    ? students.find(s => s.id === panel.currentStudentId)
+    : undefined;
 
   const waitingQueue = students
     .filter(s => s.status === 'waiting' && s.roleId === panel?.roleId && s.currentRoundId === panel?.roundId)
@@ -103,7 +106,12 @@ export default function SpcView() {
     <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col font-sans selection:bg-cyan-900 selection:text-cyan-50 relative">
       <div className="absolute inset-0 pointer-events-none z-0 bg-ops-grid" />
       <div className="relative z-10 flex flex-col min-h-screen">
-        <NavBar role="spc" label={panel?.label || 'SPC Console'} sublabel="OPERATIONAL" />
+        <NavBar
+          role="spc"
+          label={panel?.label || 'SPC Console'}
+          sublabel={driveState?.drive?.name ? `${driveState.drive.name} · OPERATIONAL` : 'OPERATIONAL'}
+          displayHref={driveState?.drive?.id ? `/display?driveId=${driveState.drive.id}` : '/display'}
+        />
 
         {connectionState !== 'connected' && (
           <div className="flex items-center gap-3 px-8 py-3 bg-amber-500 text-[#09090b] text-xs font-mono uppercase tracking-widest font-bold shrink-0">
@@ -132,9 +140,12 @@ export default function SpcView() {
                     <div className="absolute top-0 left-0 w-[4px] h-full bg-[#06B6D4]" />
                   )}
                   <div className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest mb-3">Active Candidate</div>
-                  <div className="text-6xl font-bold tracking-tight mb-4">
-                    {panel.currentStudentId || <span className="text-zinc-700 font-mono tracking-normal">AWAITING</span>}
+                  <div className="text-6xl font-bold tracking-tight mb-2">
+                    {activeStudent?.rollNo || panel.currentStudentId || <span className="text-zinc-700 font-mono tracking-normal">AWAITING</span>}
                   </div>
+                  {activeStudent?.name && (
+                    <div className="text-lg font-medium text-zinc-300 mb-3">{activeStudent.name}</div>
+                  )}
                   <div className={`text-xs font-mono uppercase tracking-widest font-bold ${panel.status === 'busy' ? 'text-[#06B6D4]' : 'text-zinc-500'
                     }`}>
                     {panel.status === 'busy' ? '[ INTERVIEW ACTIVE ]' : '[ PANEL IDLE ]'}

@@ -81,7 +81,9 @@ export const actionService = {
   async rebuildRedisState(): Promise<void> {
     await redis.flushdb();
     
-    const panels = await prisma.panel.findMany({ where: { active: true } });
+    const panels = await prisma.panel.findMany({
+      where: { active: true, drive: { driveStatus: 'live' } }
+    });
     for (const panel of panels) {
       await this.initPanelInRedis(panel);
 
@@ -101,7 +103,7 @@ export const actionService = {
     }
 
     const waitingStudents = await prisma.student.findMany({ 
-      where: { status: 'waiting' },
+      where: { status: 'waiting', role: { drive: { driveStatus: 'live' } } },
       orderBy: { updatedAt: 'asc' }
     });
     let score = Date.now() - waitingStudents.length * 1000;
@@ -113,7 +115,7 @@ export const actionService = {
     }
 
     const parkedStudents = await prisma.student.findMany({ 
-      where: { status: 'on_hold' } 
+      where: { status: 'on_hold', role: { drive: { driveStatus: 'live' } } } 
     });
     for (const st of parkedStudents) {
       const sKey = `onhold:${st.roleId}:${st.currentRoundId}`;
@@ -166,8 +168,8 @@ export const actionService = {
     });
 
     // 4. Broadcast
-    broadcastEvent('panel:state_changed', { panelId, status: 'busy', currentStudentId: studentId });
-    broadcastEvent('student:status_changed', { studentId, status: 'in_progress', currentPanelId: panelId, panelJoinedAt: new Date().toISOString() });
+    broadcastEvent('panel:state_changed', { driveId: panelInfo.driveId, panelId, status: 'busy', currentStudentId: studentId });
+    broadcastEvent('student:status_changed', { driveId: panelInfo.driveId, studentId, status: 'in_progress', currentPanelId: panelId, panelJoinedAt: new Date().toISOString() });
     targetedEvent(studentId, 'student:called', { studentId, panelId, round: student?.currentRoundId });
 
     return studentId;
@@ -214,8 +216,8 @@ export const actionService = {
         })
       ]);
 
-      broadcastEvent('panel:state_changed', { panelId, status: 'idle', currentStudentId: null });
-      broadcastEvent('student:status_changed', { studentId, status: 'on_hold', round: student.currentRoundId });
+      broadcastEvent('panel:state_changed', { driveId: panelInfo.driveId, panelId, status: 'idle', currentStudentId: null });
+      broadcastEvent('student:status_changed', { driveId: panelInfo.driveId, studentId, status: 'on_hold', round: student.currentRoundId });
       targetedEvent(studentId, 'student:status_changed', { studentId, status: 'on_hold', round: student.currentRoundId });
       return true;
     }
@@ -278,8 +280,8 @@ export const actionService = {
     });
 
     // 4. Broadcast
-    broadcastEvent('panel:state_changed', { panelId, status: 'idle', currentStudentId: null });
-    broadcastEvent('student:status_changed', { studentId, status: newStatus, round: updatePayload.currentRoundId || student.currentRoundId });
+    broadcastEvent('panel:state_changed', { driveId: panelInfo.driveId, panelId, status: 'idle', currentStudentId: null });
+    broadcastEvent('student:status_changed', { driveId: panelInfo.driveId, studentId, status: newStatus, round: updatePayload.currentRoundId || student.currentRoundId });
     targetedEvent(studentId, 'student:status_changed', { studentId, status: newStatus, round: updatePayload.currentRoundId || student.currentRoundId });
     
     if (nextRound) {
@@ -304,9 +306,10 @@ export const actionService = {
     }
 
     // 2. Postgres Write
-    await prisma.student.update({
+    const updatedStudent = await prisma.student.update({
       where: { id: studentId },
-      data: { status: 'absent' }
+      data: { status: 'absent' },
+      include: { role: { select: { driveId: true } } }
     });
 
     // 3. Audit Log
@@ -320,7 +323,7 @@ export const actionService = {
     });
 
     // 4. Broadcast
-    broadcastEvent('student:status_changed', { studentId, status: 'absent', round: student.currentRoundId });
+    broadcastEvent('student:status_changed', { driveId: updatedStudent.role?.driveId, studentId, status: 'absent', round: student.currentRoundId });
     targetedEvent(studentId, 'student:status_changed', { studentId, status: 'absent', round: student.currentRoundId });
 
     return true;
@@ -391,8 +394,8 @@ export const actionService = {
     });
 
     // 5. Broadcast
-    broadcastEvent('panel:state_changed', { panelId, status: 'busy', currentStudentId: studentId });
-    broadcastEvent('student:status_changed', { studentId, status: 'in_progress', currentPanelId: panelId, panelJoinedAt: new Date().toISOString() });
+    broadcastEvent('panel:state_changed', { driveId: panel.driveId, panelId, status: 'busy', currentStudentId: studentId });
+    broadcastEvent('student:status_changed', { driveId: panel.driveId, studentId, status: 'in_progress', currentPanelId: panelId, panelJoinedAt: new Date().toISOString() });
     targetedEvent(studentId, 'student:called', { studentId, panelId, round: student.currentRoundId });
 
     return studentId;

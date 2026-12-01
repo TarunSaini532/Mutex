@@ -67,6 +67,7 @@ export default function InterviewerLogin() {
               <span>Demo: <span className="text-cyan-400">Interviewer A</span> / <span className="text-zinc-300">password123</span></span>
               <button
                 type="button"
+                suppressHydrationWarning
                 onClick={() => { setName('Interviewer A'); setPassword('password123'); }}
                 className="text-[10px] text-cyan-400 hover:text-cyan-300 underline uppercase tracking-wider"
               >
@@ -86,6 +87,7 @@ export default function InterviewerLogin() {
                 <input
                   type="text"
                   required
+                  suppressHydrationWarning
                   className="w-full bg-[#09090b] border border-zinc-800 px-4 py-3 focus:outline-none focus:border-cyan-700 transition-colors text-zinc-100 placeholder-zinc-700"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -97,6 +99,7 @@ export default function InterviewerLogin() {
                 <input
                   type="password"
                   required
+                  suppressHydrationWarning
                   className="w-full bg-[#09090b] border border-zinc-800 px-4 py-3 focus:outline-none focus:border-cyan-700 transition-colors text-zinc-100 placeholder-zinc-700"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -105,6 +108,7 @@ export default function InterviewerLogin() {
               </div>
               <button
                 type="submit"
+                suppressHydrationWarning
                 disabled={loading}
                 className="w-full bg-[#06B6D4] hover:bg-[#0891b2] text-[#09090b] font-bold px-4 py-3 transition-colors flex items-center justify-center disabled:opacity-50 mt-4 shadow-[0_0_15px_rgba(6,182,212,0.2)]"
               >

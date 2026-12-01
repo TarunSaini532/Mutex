@@ -1,54 +1,25 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useAppStore } from '@/store';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle, AlertCircle, Database, Shield, LayoutGrid, Play, FileUp, Loader2 } from 'lucide-react';
+import { CheckCircle, AlertCircle, Database, Shield, LayoutGrid, Play, FileUp, Loader2, Eye } from 'lucide-react';
 import { Modal } from '@/components/Modal';
 import Papa from 'papaparse';
+import { DriveArchitectureOverview } from './DriveOverview';
+import type {
+  DriveStats,
+  InitialDriveData,
+  InterviewerRecord,
+  PanelRecord,
+  RoleRecord,
+  RoundRecord,
+  StudentSummaryRecord,
+} from './types';
+
+export type { InitialDriveData };
 
 const PRESET_ROUNDS = ['Technical', 'HR', 'Managerial', 'Aptitude', 'Group Discussion'];
-
-interface EligibilityRecord {
-  roleId: string;
-  roundId: string | null;
-}
-
-interface RoleRecord {
-  id: string;
-  name: string;
-}
-
-interface RoundRecord {
-  id: string;
-  name: string;
-  roleId?: string;
-  isFinal: boolean;
-}
-
-interface PanelRecord {
-  id: string;
-  label: string;
-  roundId: string | null;
-  interviewerId?: string | null;
-}
-
-interface InterviewerRecord {
-  id: string;
-  name: string;
-  company: string;
-  eligibilities?: EligibilityRecord[];
-}
-
-export interface InitialDriveData {
-  id: string;
-  driveStatus: string;
-  _count?: { roles: number; rounds: number; panels: number; interviewers: number; students: number };
-  roles?: RoleRecord[];
-  rounds?: RoundRecord[];
-  panels?: PanelRecord[];
-  interviewers?: InterviewerRecord[];
-}
 
 function computeInitialStep(active?: InitialDriveData): number {
   if (!active) return 0;
@@ -64,7 +35,13 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
   const { auth } = useAppStore();
   const [currentStep, setCurrentStep] = useState(() => computeInitialStep(initialDriveData));
   const [driveId, setDriveId] = useState(() => initialDriveData?.id || propDriveId || '');
+  const [driveName, setDriveName] = useState(() => initialDriveData?.name || '');
+  const [isSavingDrive, setIsSavingDrive] = useState(false);
   const [driveStatus, setDriveStatus] = useState<string>(() => initialDriveData?.driveStatus || propDriveStatus || 'setup');
+  const [viewMode, setViewMode] = useState<'wizard' | 'overview'>('wizard');
+  const [driveRoles, setDriveRoles] = useState<RoleRecord[]>(() => initialDriveData?.roles || []);
+  const [fullPanels, setFullPanels] = useState<PanelRecord[]>(() => initialDriveData?.panels || []);
+  const [studentsList, setStudentsList] = useState<StudentSummaryRecord[]>(() => initialDriveData?.students || []);
 
   const [showStartNewModal, setShowStartNewModal] = useState(false);
   const [showEndDriveModal, setShowEndDriveModal] = useState(false);
@@ -87,16 +64,16 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       panelCount: initialDriveData.panels ? initialDriveData.panels.filter((p) => p.roundId === r.id).length || 1 : 1,
     }));
   });
-  const [createdRounds, setCreatedRounds] = useState<{ id: string; name: string; roleId?: string }[]>(() => initialDriveData?.rounds || []);
+  const [createdRounds, setCreatedRounds] = useState<RoundRecord[]>(() => initialDriveData?.rounds || []);
   const [createdPanels, setCreatedPanels] = useState<{ id: string; label: string; roundId: string }[]>(() => {
     if (!initialDriveData?.panels?.length) return [];
     return initialDriveData.panels
-      .filter((p): p is { id: string; label: string; roundId: string } => typeof p.roundId === 'string' && p.roundId.length > 0)
+      .filter((p): p is PanelRecord & { roundId: string } => typeof p.roundId === 'string' && p.roundId.length > 0)
       .map((p) => ({ id: p.id, label: p.label, roundId: p.roundId }));
   });
 
   // Stats for sidebar
-  const [stats, setStats] = useState(() => initialDriveData?._count || { roles: 0, rounds: 0, panels: 0, interviewers: 0, students: 0 });
+  const [stats, setStats] = useState<DriveStats>(() => initialDriveData?._count || { roles: 0, rounds: 0, panels: 0, interviewers: 0, students: 0 });
   const [logs, setLogs] = useState<{ message: string; type: 'success' | 'error' }[]>([]);
 
   const [intCsvText, setIntCsvText] = useState('name,company,password,eligibleRoles\nTechInt,TechCorp,password123,Software Engineer\nHRInt,HRCorp,password123,Software Engineer');
@@ -118,10 +95,38 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
     setLogs(prev => [...prev, { message: msg, type }]);
   };
 
-  const getHeaders = () => ({
+  const getHeaders = useCallback(() => ({
     'Content-Type': 'application/json',
     'Authorization': `Bearer ${auth.token}`
-  });
+  }), [auth.token]);
+
+  const refreshDriveData = useCallback(async () => {
+    if (!driveId || !auth.token) return;
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives`, {
+        headers: { Authorization: `Bearer ${auth.token}` }
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const updated = (json.data as InitialDriveData[] | undefined)?.find((d) => d.id === driveId);
+      if (!updated) return;
+      setDriveName(updated.name || '');
+      setDriveStatus(updated.driveStatus);
+      setDriveRoles(updated.roles || []);
+      setCreatedRounds(updated.rounds || []);
+      setFullPanels(updated.panels || []);
+      setCreatedPanels(
+        (updated.panels || [])
+          .filter((p): p is PanelRecord & { roundId: string } => typeof p.roundId === 'string' && p.roundId.length > 0)
+          .map((p) => ({ id: p.id, label: p.label, roundId: p.roundId }))
+      );
+      setCreatedInterviewers(updated.interviewers || []);
+      setStudentsList(updated.students || []);
+      if (updated._count) setStats(updated._count);
+    } catch {
+      // Keep current local state if background refresh fails
+    }
+  }, [driveId, auth.token]);
 
   const maxRequiredInterviewers = useMemo(() => {
     let max = 0;
@@ -155,12 +160,17 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
 
   const startNewDrive = () => {
     setDriveId('');
+    setDriveName('');
     setDriveStatus('setup');
+    setViewMode('wizard');
+    setDriveRoles([]);
     setRoleId('');
     setRoundsConfig([]);
     setCreatedRounds([]);
     setCreatedPanels([]);
+    setFullPanels([]);
     setCreatedInterviewers([]);
+    setStudentsList([]);
     setAssignments({});
     setStats({ roles: 0, rounds: 0, panels: 0, interviewers: 0, students: 0 });
     setCurrentStep(1);
@@ -169,21 +179,57 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
 
   // Steps Logic
   const createDrive = async () => {
+    if (driveId || isSavingDrive) return;
+    setIsSavingDrive(true);
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives`, {
         method: 'POST',
         headers: getHeaders(),
-        body: JSON.stringify({ date: new Date().toISOString() })
+        body: JSON.stringify({
+          name: driveName.trim() || undefined,
+          date: new Date().toISOString()
+        })
       });
       const data = await res.json();
       if (data.success) {
         setDriveId(data.data.id);
-        addLog(`Drive Created successfully`, 'success');
+        setDriveName(data.data.name || '');
+        addLog(`Drive Created successfully${data.data.name ? `: ${data.data.name}` : ''}`, 'success');
         advance(2);
       } else {
         addLog(data.error, 'error');
       }
-    } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
+    } catch (e: unknown) {
+      addLog(e instanceof Error ? e.message : 'Request failed', 'error');
+    } finally {
+      setIsSavingDrive(false);
+    }
+  };
+
+  const saveDriveDetails = async (shouldAdvance = true) => {
+    if (!driveId || isSavingDrive) return;
+    setIsSavingDrive(true);
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/setup/drives/${driveId}`, {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify({ name: driveName.trim() })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setDriveName(data.data.name || '');
+        addLog(`Drive name saved: ${data.data.name || 'Untitled Drive'}`, 'success');
+        if (shouldAdvance && currentStep === 1) {
+          setCurrentStep(2);
+        }
+      } else {
+        addLog(data.error, 'error');
+      }
+    } catch (e: unknown) {
+      addLog(e instanceof Error ? e.message : 'Request failed', 'error');
+    } finally {
+      setIsSavingDrive(false);
+    }
   };
 
   const createRole = async () => {
@@ -198,7 +244,21 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       const data = await res.json();
       if (data.success) {
         setRoleId(data.data.id);
+        setDriveRoles((prev) => {
+          const idx = prev.findIndex((r) => r.id === data.data.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = data.data;
+            return next;
+          }
+          return [...prev, data.data];
+        });
         if (!isUpdate) setStats(s => ({ ...s, roles: 1 }));
+        setIntCsvText(prev =>
+          prev === 'name,company,password,eligibleRoles\nTechInt,TechCorp,password123,Software Engineer\nHRInt,HRCorp,password123,Software Engineer'
+            ? `name,company,password,eligibleRoles\nTechInt,TechCorp,password123,${data.data.name}\nHRInt,HRCorp,password123,${data.data.name}`
+            : prev
+        );
         addLog(`Role ${isUpdate ? 'Updated' : 'Created'}: ${data.data.name}`, 'success');
         setCurrentStep(3);
       } else addLog(data.error, 'error');
@@ -260,9 +320,10 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       if (!data.success) return addLog(data.error, 'error');
 
       const validCreated = (data.data as PanelRecord[])
-        .filter((p): p is { id: string; label: string; roundId: string } => typeof p.roundId === 'string' && p.roundId.length > 0)
+        .filter((p): p is PanelRecord & { roundId: string } => typeof p.roundId === 'string' && p.roundId.length > 0)
         .map((p) => ({ id: p.id, label: p.label, roundId: p.roundId }));
       setCreatedPanels(validCreated);
+      setFullPanels(data.data as PanelRecord[]);
       setStats(s => ({ ...s, panels: data.data.length }));
       addLog(`${isUpdate ? 'Updated' : 'Provisioned'} Panels successfully`, 'success');
       setCurrentStep(5);
@@ -372,6 +433,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       if (dataStu.success) {
         setStats(s => ({ ...s, students: dataStu.data.length }));
         addLog(`Imported ${dataStu.data.length} students`, 'success');
+        void refreshDriveData();
         setCurrentStep(6);
       } else return addLog(dataStu.error, 'error');
 
@@ -389,6 +451,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       const data = await res.json();
       if (data.success) {
         addLog('Saved interviewer assignments', 'success');
+        void refreshDriveData();
         advance(7);
       } else addLog(data.error, 'error');
     } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
@@ -403,6 +466,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
       if (data.success) {
         addLog(`Drive is now LIVE`, 'success');
         setDriveStatus('live');
+        void refreshDriveData();
       } else addLog(data.error, 'error');
     } catch (e: unknown) { addLog(e instanceof Error ? e.message : 'Request failed', 'error'); }
   };
@@ -429,6 +493,7 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
         addLog(`Drive is now ENDED (Holds auto-rejected, Summary generation started)`, 'success');
         setDriveStatus('ended');
         setShowEndDriveModal(false);
+        void refreshDriveData();
       } else {
         setEndDriveError(data.error || 'Failed to end drive.');
         addLog(data.error, 'error');
@@ -448,70 +513,235 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
     }
   };
 
-  if (driveStatus === 'live') {
-    return (
-      <div className="max-w-6xl mx-auto p-6">
-        <LiveAdditionsPanel
-          driveId={driveId}
-          roles={[{ id: roleId, name: roleName }]}
-          rounds={createdRounds}
-          addLog={addLog}
-          getHeaders={getHeaders}
-          refreshState={() => window.location.reload()}
-        />
-      </div>
-    );
-  }
+  const effectiveRoles = driveRoles.length > 0 ? driveRoles : (roleId ? [{ id: roleId, name: roleName }] : []);
 
   return (
-    <div className="max-w-6xl mx-auto flex gap-8">
-      {/* Sidebar Wizard Navigation & Summary */}
-      <div className="w-64 shrink-0 space-y-6">
-        <div className="bg-black/60 backdrop-blur-xl border border-white/5 rounded-lg p-5">
-          <h3 className="text-zinc-400 font-mono uppercase tracking-widest text-xs mb-4">Drive Composition</h3>
-          <ul className="space-y-3 font-mono text-sm">
-            <li className="flex justify-between"><span className="text-zinc-500">Roles</span> <span className="text-white">{stats.roles}</span></li>
-            <li className="flex justify-between"><span className="text-zinc-500">Rounds</span> <span className="text-white">{stats.rounds}</span></li>
-            <li className="flex justify-between"><span className="text-zinc-500">Panels</span> <span className="text-white">{stats.panels}</span></li>
-            <li className="flex justify-between"><span className="text-zinc-500">Interviewers</span> <span className="text-white">{stats.interviewers}</span></li>
-            <li className="flex justify-between"><span className="text-zinc-500">Students</span> <span className="text-white">{stats.students}</span></li>
-          </ul>
-        </div>
-
-        <div className="space-y-1">
-          {[
-            { step: 1, label: 'Initialization' },
-            { step: 2, label: 'Role Provisioning' },
-            { step: 3, label: 'Rounds Setup' },
-            { step: 4, label: 'Panel Assignment' },
-            { step: 5, label: 'Data Import' },
-            { step: 6, label: 'Assignments' },
-            { step: 7, label: 'Launch' },
-          ].map(s => (
-            <div key={s.step} onClick={() => handleStepClick(s.step)} className={`px-4 py-3 rounded flex items-center gap-3 transition-colors ${stepIsClickable(s.step) ? 'cursor-pointer hover:bg-white/5' : ''} ${currentStep === s.step ? 'bg-[#06B6D4]/10 text-[#06B6D4] border border-[#06B6D4]/30' : currentStep > s.step ? 'text-emerald-400' : 'text-zinc-600'}`}>
-              {currentStep > s.step ? <CheckCircle size={16} /> : <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center text-[10px] ${currentStep === s.step ? 'border-[#06B6D4]' : 'border-zinc-700'}`}>{s.step}</div>}
-              <span className="font-medium text-sm">{s.label}</span>
+    <div className="max-w-6xl mx-auto space-y-6">
+      {driveStatus === 'live' ? (
+        <div className="space-y-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-black/50 border border-white/10 rounded-lg p-5">
+            <div>
+              <span className="text-[10px] font-mono uppercase tracking-widest text-[#06B6D4]">Live Drive Console</span>
+              <h2 className="text-2xl font-medium text-white mt-0.5">{driveName || 'Untitled Drive'}</h2>
             </div>
-          ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="text"
+                value={driveName}
+                onChange={(e) => setDriveName(e.target.value)}
+                data-testid="input-drive-name-live"
+                placeholder="Company / Drive Name"
+                className="input-field py-2 px-3 text-sm w-60"
+              />
+              <button
+                type="button"
+                disabled={isSavingDrive}
+                onClick={() => saveDriveDetails(false)}
+                className="btn-primary py-2 px-3 text-xs font-mono uppercase tracking-wider"
+              >
+                {isSavingDrive ? 'Saving...' : 'Save Name'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowEndDriveModal(true)}
+                data-testid="btn-end-drive"
+                className="bg-red-950 hover:bg-red-900 border border-red-900 text-red-400 font-mono text-xs font-bold uppercase tracking-wider px-4 py-2 rounded transition-colors"
+              >
+                END DRIVE
+              </button>
+            </div>
+          </div>
+
+          <DriveArchitectureOverview
+            driveName={driveName}
+            driveStatus={driveStatus}
+            date={initialDriveData?.date}
+            roles={effectiveRoles}
+            rounds={createdRounds}
+            panels={fullPanels}
+            interviewers={createdInterviewers}
+            students={studentsList}
+            stats={stats}
+          />
+
+          <LiveAdditionsPanel
+            driveId={driveId}
+            roles={effectiveRoles}
+            rounds={createdRounds}
+            addLog={addLog}
+            getHeaders={getHeaders}
+            refreshState={() => void refreshDriveData()}
+          />
+
+          <div className="bg-black/60 backdrop-blur-xl border border-white/10 rounded-lg p-4 h-32 overflow-y-auto font-mono text-xs shadow-2xl">
+            <div className="space-y-1">
+              {logs.map((log, i) => (
+                <div key={i} className={`flex items-center gap-2 ${log.type === 'success' ? 'text-emerald-400' : 'text-red-400'}`}>
+                  {log.type === 'success' ? <CheckCircle size={12} /> : <AlertCircle size={12} />}
+                  {log.message}
+                </div>
+              ))}
+              {logs.length === 0 && <div className="text-zinc-700 italic">System ready...</div>}
+            </div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex gap-8">
+          {/* Sidebar Wizard Navigation & Summary */}
+          <div className="w-64 shrink-0 space-y-6">
+            <div className="bg-black/60 backdrop-blur-xl border border-white/5 rounded-lg p-5">
+              <h3 className="text-zinc-400 font-mono uppercase tracking-widest text-xs mb-4">Drive Composition</h3>
+              <ul className="space-y-3 font-mono text-sm">
+                <li className="flex justify-between"><span className="text-zinc-500">Roles</span> <span className="text-white">{stats.roles}</span></li>
+                <li className="flex justify-between"><span className="text-zinc-500">Rounds</span> <span className="text-white">{stats.rounds}</span></li>
+                <li className="flex justify-between"><span className="text-zinc-500">Panels</span> <span className="text-white">{stats.panels}</span></li>
+                <li className="flex justify-between"><span className="text-zinc-500">Interviewers</span> <span className="text-white">{stats.interviewers}</span></li>
+                <li className="flex justify-between"><span className="text-zinc-500">Students</span> <span className="text-white">{stats.students}</span></li>
+              </ul>
+            </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 space-y-6">
-        <header className="mb-6">
-          <h2 className="text-3xl font-medium tracking-tight text-white drop-shadow-sm">System Setup</h2>
-          <p className="text-[#06B6D4] text-xs font-mono tracking-widest uppercase mt-1">Guided Drive Configuration</p>
-        </header>
+            <div className="space-y-1">
+              {[
+                { step: 1, label: 'Initialization' },
+                { step: 2, label: 'Role Provisioning' },
+                { step: 3, label: 'Rounds Setup' },
+                { step: 4, label: 'Panel Assignment' },
+                { step: 5, label: 'Data Import' },
+                { step: 6, label: 'Assignments' },
+                { step: 7, label: 'Launch' },
+              ].map(s => (
+                <div
+                  key={s.step}
+                  onClick={() => {
+                    setViewMode('wizard');
+                    handleStepClick(s.step);
+                  }}
+                  className={`px-4 py-3 rounded flex items-center gap-3 transition-colors ${stepIsClickable(s.step) ? 'cursor-pointer hover:bg-white/5' : ''} ${viewMode === 'wizard' && currentStep === s.step ? 'bg-[#06B6D4]/10 text-[#06B6D4] border border-[#06B6D4]/30' : currentStep > s.step ? 'text-emerald-400' : 'text-zinc-600'}`}
+                >
+                  {currentStep > s.step ? <CheckCircle size={16} /> : <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center text-[10px] ${viewMode === 'wizard' && currentStep === s.step ? 'border-[#06B6D4]' : 'border-zinc-700'}`}>{s.step}</div>}
+                  <span className="font-medium text-sm">{s.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
 
-        <div className="bg-black/40 backdrop-blur-xl border border-white/5 rounded-lg p-6 shadow-xl relative min-h-[400px]">
-          <AnimatePresence mode="wait">
+          {/* Main Content Area */}
+          <div className="flex-1 space-y-6">
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2 className="text-3xl font-medium tracking-tight text-white drop-shadow-sm">System Setup</h2>
+                <p className="text-[#06B6D4] text-xs font-mono tracking-widest uppercase mt-1">
+                  {driveName ? `${driveName} — Guided Drive Configuration` : 'Guided Drive Configuration'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                {driveId && (
+                  <div className="flex items-center border border-white/10 rounded overflow-hidden bg-black/40" role="group" aria-label="Setup view mode">
+                    <button
+                      type="button"
+                      aria-pressed={viewMode === 'wizard'}
+                      onClick={() => setViewMode('wizard')}
+                      className={`px-3 py-2 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors ${
+                        viewMode === 'wizard'
+                          ? 'text-[#06B6D4] border-[#06B6D4] bg-[#06B6D4]/10'
+                          : 'text-zinc-400 border-transparent hover:text-white'
+                      }`}
+                    >
+                      Setup Wizard
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="btn-toggle-overview"
+                      aria-pressed={viewMode === 'overview'}
+                      onClick={() => setViewMode('overview')}
+                      className={`px-3 py-2 text-xs font-mono uppercase tracking-wider flex items-center gap-1.5 border-b-2 transition-colors ${
+                        viewMode === 'overview'
+                          ? 'text-[#06B6D4] border-[#06B6D4] bg-[#06B6D4]/10'
+                          : 'text-zinc-400 border-transparent hover:text-white'
+                      }`}
+                    >
+                      <Eye size={13} /> Visual Overview
+                    </button>
+                  </div>
+                )}
+                {driveId && driveStatus !== 'ended' && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={driveName}
+                      onChange={(e) => setDriveName(e.target.value)}
+                      data-testid="input-drive-name-header"
+                      placeholder="Company / Drive Name"
+                      className="input-field py-2 px-3 text-sm w-56"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSavingDrive}
+                      onClick={() => saveDriveDetails(false)}
+                      data-testid="btn-save-drive-header"
+                      className="btn-primary py-2 px-3 text-xs font-mono uppercase tracking-wider"
+                    >
+                      {isSavingDrive ? 'Saving...' : 'Save Name'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </header>
+
+            {viewMode === 'overview' ? (
+              <DriveArchitectureOverview
+                driveName={driveName}
+                driveStatus={driveStatus}
+                date={initialDriveData?.date}
+                roles={effectiveRoles}
+                rounds={createdRounds}
+                panels={fullPanels}
+                interviewers={createdInterviewers}
+                students={studentsList}
+                stats={stats}
+              />
+            ) : (
+              <div className="bg-black/40 backdrop-blur-xl border border-white/5 rounded-lg p-6 shadow-xl relative min-h-[400px]">
+                <AnimatePresence mode="wait">
 
             {/* Step 1 */}
             {currentStep === 1 && (
               <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
                 <h3 className="text-xl text-white font-medium mb-4 flex items-center gap-2"><Database className="text-[#06B6D4]" /> Initialize Drive</h3>
-                <p className="text-zinc-400 text-sm mb-6">Create a new isolated drive environment for today&apos;s placement sessions.</p>
-                {!isReadOnly && <button data-testid="btn-create-drive" onClick={createDrive} className="btn-primary">Create New Drive Instance</button>}
+                <p className="text-zinc-400 text-sm mb-4">
+                  {driveId
+                    ? 'Set or update the company / drive name for this placement drive instance.'
+                    : 'Create a new isolated drive environment for this placement session.'}
+                </p>
+                <div className="max-w-md space-y-2">
+                  <label className="block text-xs font-mono uppercase tracking-widest text-zinc-500">Company / Drive Name</label>
+                  <input
+                    disabled={isReadOnly}
+                    data-testid="input-drive-name"
+                    type="text"
+                    value={driveName}
+                    onChange={e => setDriveName(e.target.value)}
+                    className="input-field w-full disabled:opacity-50"
+                    placeholder="e.g. Google Campus Drive"
+                  />
+                </div>
+                <div className="pt-2 flex items-center gap-4">
+                  {!isReadOnly && !driveId && (
+                    <button disabled={isSavingDrive} data-testid="btn-create-drive" onClick={createDrive} className="btn-primary">
+                      {isSavingDrive ? 'Creating...' : 'Create New Drive Instance'}
+                    </button>
+                  )}
+                  {!isReadOnly && driveId && (
+                    <>
+                      <button disabled={isSavingDrive} data-testid="btn-save-drive" onClick={() => saveDriveDetails(true)} className="btn-primary">
+                        {isSavingDrive ? 'Saving...' : 'Save Drive Name'}
+                      </button>
+                      <button onClick={() => setCurrentStep(2)} className="text-[#06B6D4] text-xs font-mono tracking-widest uppercase hover:underline">
+                        Proceed to Next Step &rarr;
+                      </button>
+                    </>
+                  )}
+                </div>
               </motion.div>
             )}
 
@@ -862,11 +1092,28 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
                     </div>
                   )}
                 </div>
+
+                {driveStatus === 'ended' && (
+                  <div className="text-left pt-6 border-t border-white/10">
+                    <DriveArchitectureOverview
+                      driveName={driveName}
+                      driveStatus={driveStatus}
+                      date={initialDriveData?.date}
+                      roles={effectiveRoles}
+                      rounds={createdRounds}
+                      panels={fullPanels}
+                      interviewers={createdInterviewers}
+                      students={studentsList}
+                      stats={stats}
+                    />
+                  </div>
+                )}
               </motion.div>
             )}
 
           </AnimatePresence>
         </div>
+        )}
 
         {/* Logs Window */}
         <div className="bg-black/60 backdrop-blur-xl border border-white/10 rounded-lg p-4 h-32 overflow-y-auto font-mono text-xs shadow-2xl">
@@ -881,6 +1128,8 @@ export default function SetupTab({ driveId: propDriveId, driveStatus: propDriveS
           </div>
         </div>
       </div>
+        </div>
+      )}
 
       <style jsx>{`
         .input-field {
@@ -1082,9 +1331,9 @@ const LiveAdditionsPanel = ({ driveId, roles, rounds, addLog, getHeaders, refres
   };
 
   return (
-    <div className="space-y-6">
-      <header className="mb-6">
-        <h2 className="text-3xl font-medium tracking-tight text-white drop-shadow-sm">Live Additions</h2>
+    <div className="space-y-6 bg-black/40 border border-white/10 rounded-lg p-6">
+      <header className="mb-4">
+        <h2 className="text-2xl font-medium tracking-tight text-white drop-shadow-sm">Live Additions</h2>
         <p className="text-amber-400 text-xs font-mono tracking-widest uppercase mt-1">Warning: Additive modifications to an active drive</p>
       </header>
       <div className="flex gap-4 mb-4">

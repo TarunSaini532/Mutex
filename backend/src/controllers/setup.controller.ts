@@ -28,12 +28,43 @@ const handleAdditiveSync = async (driveId: string) => {
   }
 };
 
+const normalizeDriveName = (name: unknown): string | null => {
+  if (typeof name !== 'string') return null;
+  const trimmed = name.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
+const assertRoleInDrive = async (roleId: string, driveId: string) => {
+  const role = await prisma.role.findUnique({ where: { id: roleId } });
+  if (!role) {
+    throw new Error('Foreign key constraint failed: roleId does not exist.');
+  }
+  if (role.driveId !== driveId) {
+    throw new Error('Role does not belong to this drive.');
+  }
+  return role;
+};
+
+const assertRoundInDrive = async (roundId: string, driveId: string, roleId?: string) => {
+  const round = await prisma.round.findUnique({ where: { id: roundId } });
+  if (!round) {
+    throw new Error('Foreign key constraint failed: roundId does not exist.');
+  }
+  if (round.driveId !== driveId) {
+    throw new Error('Round does not belong to this drive.');
+  }
+  if (roleId && round.roleId !== roleId) {
+    throw new Error('Round does not belong to the specified role.');
+  }
+  return round;
+};
+
 export const getActiveDrive = async (req: Request, res: Response) => {
   try {
-    const activeDrive = await prisma.drive.findFirst({
-      where: { driveStatus: { in: ['setup', 'live', 'ended'] } },
-      orderBy: { date: 'desc' }
-    });
+    const activeDrive =
+      (await prisma.drive.findFirst({ where: { driveStatus: 'live' } })) ||
+      (await prisma.drive.findFirst({ where: { driveStatus: 'setup' }, orderBy: { date: 'desc' } })) ||
+      (await prisma.drive.findFirst({ where: { driveStatus: 'ended' }, orderBy: { date: 'desc' } }));
     return res.status(200).json({ success: true, data: activeDrive });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
@@ -50,14 +81,39 @@ export const getAllDrives = async (req: Request, res: Response) => {
         },
         roles: {
           include: {
-            students: { select: { status: true } }
+            students: {
+              select: {
+                id: true,
+                rollNo: true,
+                name: true,
+                email: true,
+                supersetId: true,
+                status: true,
+                oaStatus: true,
+                roleId: true,
+                currentRoundId: true,
+                currentPanelId: true,
+              },
+              orderBy: { rollNo: 'asc' }
+            }
           }
         },
         rounds: {
           orderBy: { roundNumber: 'asc' }
         },
         panels: {
-          orderBy: { id: 'asc' }
+          orderBy: { id: 'asc' },
+          include: {
+            interviewer: {
+              select: { id: true, name: true, company: true }
+            },
+            round: {
+              select: { id: true, name: true, roundNumber: true, isFinal: true }
+            },
+            role: {
+              select: { id: true, name: true }
+            }
+          }
         },
         interviewers: {
           select: {
@@ -75,18 +131,32 @@ export const getAllDrives = async (req: Request, res: Response) => {
     const drivesWithStats = drives.map(drive => {
       let totalStudents = 0;
       let shortlistedCount = 0;
-      
+      const students: Array<{
+        id: string;
+        rollNo: string;
+        name: string;
+        email: string | null;
+        supersetId: string | null;
+        status: string;
+        oaStatus: string;
+        roleId: string;
+        currentRoundId: string;
+        currentPanelId: string | null;
+      }> = [];
+
       drive.roles.forEach(role => {
         totalStudents += role.students.length;
         shortlistedCount += role.students.filter(s => s.status === 'shortlisted').length;
+        students.push(...role.students);
       });
 
-      // don't send all students down
-      const rolesWithoutStudents = drive.roles.map(({ students, ...r }) => r);
-      
+      students.sort((a, b) => a.rollNo.localeCompare(b.rollNo));
+      const rolesWithoutStudents = drive.roles.map(({ students: _students, ...r }) => r);
+
       return {
         ...drive,
         roles: rolesWithoutStudents,
+        students,
         _count: {
           ...drive._count,
           students: totalStudents,
@@ -103,26 +173,43 @@ export const getAllDrives = async (req: Request, res: Response) => {
 
 export const createDrive = async (req: Request, res: Response) => {
   try {
-    const { date } = req.body;
-    
-    // Only prevent creation if there is a LIVE drive currently running
-    const existingLive = await prisma.drive.findFirst({
-      where: { driveStatus: 'live' }
-    });
-    
-    if (existingLive) {
-      return res.status(400).json({ success: false, error: 'A live drive already exists. You must end it before creating a new one.' });
-    }
-
+    const { date, name } = req.body;
     const drive = await prisma.drive.create({
-      data: { date: new Date(date) }
+      data: {
+        date: date ? new Date(date) : new Date(),
+        name: normalizeDriveName(name)
+      }
     });
     return res.status(201).json({ success: true, data: drive });
   } catch (error: any) {
     if (error.code === 'P2002') {
-      return res.status(400).json({ success: false, error: 'A live or setup drive already exists.' });
+      return res.status(400).json({ success: false, error: 'A live drive already exists.' });
     }
     return res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const updateDrive = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const { name, date } = req.body;
+    await checkDriveNotEnded(id);
+
+    const updateData: { name?: string | null; date?: Date } = {};
+    if (name !== undefined) {
+      updateData.name = normalizeDriveName(name);
+    }
+    if (date !== undefined) {
+      updateData.date = new Date(date);
+    }
+
+    const drive = await prisma.drive.update({
+      where: { id },
+      data: updateData
+    });
+    return res.status(200).json({ success: true, data: drive });
+  } catch (error: any) {
+    return res.status(400).json({ success: false, error: error.message });
   }
 };
 
@@ -150,6 +237,7 @@ export const updateRole = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'driveId is required' });
     }
     await checkDriveNotLiveOrEnded(driveId);
+    await assertRoleInDrive(id, driveId);
     const role = await prisma.role.update({ where: { id }, data: { name } });
     return res.status(200).json({ success: true, data: role });
   } catch (error: any) {
@@ -161,6 +249,7 @@ export const createRound = async (req: Request, res: Response) => {
   try {
     const { driveId, roleId, roundNumber, name, isFinal } = req.body;
     const drive = await checkDriveNotEnded(driveId);
+    await assertRoleInDrive(roleId, driveId);
     const round = await prisma.round.create({
       data: { driveId, roleId, roundNumber, name, isFinal }
     });
@@ -189,6 +278,7 @@ export const syncRounds = async (req: Request, res: Response) => {
     const driveId = req.params.driveId as string;
     const { rounds, roleId } = req.body;
     const drive = await checkDriveNotEnded(driveId);
+    await assertRoleInDrive(roleId, driveId);
     
     // Fetch existing rounds ordered by roundNumber
     const existing = await prisma.round.findMany({ 
@@ -239,6 +329,8 @@ export const createPanel = async (req: Request, res: Response) => {
   try {
     const { driveId, label, roleId, roundId } = req.body;
     const drive = await checkDriveNotEnded(driveId);
+    if (roleId) await assertRoleInDrive(roleId, driveId);
+    if (roundId) await assertRoundInDrive(roundId, driveId, roleId || undefined);
     const panel = await prisma.panel.create({
       data: { driveId, label, roleId, roundId }
     });
@@ -268,6 +360,13 @@ export const syncPanels = async (req: Request, res: Response) => {
     const driveId = req.params.driveId as string;
     const { panels, roleId } = req.body;
     const drive = await checkDriveNotEnded(driveId);
+    await assertRoleInDrive(roleId, driveId);
+
+    for (const p of panels) {
+      if (p.roundId) {
+        await assertRoundInDrive(p.roundId, driveId, roleId);
+      }
+    }
     
     // Fetch existing panels
     const existing = await prisma.panel.findMany({ 
@@ -319,6 +418,26 @@ export const bulkImportStudents = async (req: Request, res: Response) => {
 
     if (!Array.isArray(students)) {
       return res.status(400).json({ success: false, error: 'Expected students array' });
+    }
+
+    const distinctRoleIds = [...new Set(students.map((s: any) => String(s.roleId)))];
+    const distinctRoundIds = [...new Set(students.map((s: any) => String(s.currentRoundId)))];
+    const [validRoles, validRounds] = await Promise.all([
+      prisma.role.findMany({ where: { id: { in: distinctRoleIds } }, select: { id: true, driveId: true } }),
+      prisma.round.findMany({ where: { id: { in: distinctRoundIds } }, select: { id: true, driveId: true, roleId: true } })
+    ]);
+    const roleMap = new Map(validRoles.map(r => [r.id, r]));
+    const roundMap = new Map(validRounds.map(r => [r.id, r]));
+
+    for (const s of students) {
+      const r = roleMap.get(String(s.roleId));
+      const rd = roundMap.get(String(s.currentRoundId));
+      if (!r || !rd) {
+        return res.status(400).json({ success: false, error: 'Foreign key constraint failed. Ensure roleId and currentRoundId are valid for all students.' });
+      }
+      if (r.driveId !== driveId || rd.driveId !== driveId) {
+        return res.status(400).json({ success: false, error: 'Student roleId or currentRoundId does not belong to this drive.' });
+      }
     }
 
     const results: any[] = [];
@@ -451,7 +570,13 @@ export const createInterviewersBulk = async (req: Request, res: Response) => {
 
     const results: any[] = [];
     const prepared = await Promise.all(interviewers.map(async (i) => {
-      const hash = await bcrypt.hash(i.password, 10);
+      if (!i.name || !i.company || !i.password) {
+        throw new Error('Each interviewer requires name, company, and password.');
+      }
+      if (i.driveId && String(i.driveId) !== driveId) {
+        throw new Error(`Interviewer ${i.name} driveId does not match target drive.`);
+      }
+      const hash = await bcrypt.hash(String(i.password), 10);
       
       // Parse eligibleRoles (comma-separated list of role names)
       let roleIds: string[] = [];
@@ -478,7 +603,7 @@ export const createInterviewersBulk = async (req: Request, res: Response) => {
 
       return {
         interviewerData: {
-          driveId: String(i.driveId),
+          driveId: String(driveId),
           name: String(i.name),
           company: String(i.company),
           credentialHash: hash,
@@ -679,9 +804,9 @@ export const updateDriveStatus = async (req: Request, res: Response) => {
     }
 
     if (driveStatus === 'ended') {
-      // Find unresolved pending decisions and Auto-reject
+      // Find unresolved pending decisions in this drive only and auto-reject
       const unresolved = await prisma.student.findMany({ 
-        where: { pendingDecisionByInterviewerId: { not: null } } 
+        where: { role: { driveId: id }, pendingDecisionByInterviewerId: { not: null } } 
       });
       for (const student of unresolved) {
         await prisma.student.update({
@@ -697,6 +822,9 @@ export const updateDriveStatus = async (req: Request, res: Response) => {
           }
         });
       }
+
+      // Rebuild Redis to clear ended drive queues/panels cleanly
+      await actionService.rebuildRedisState();
 
       // Trigger background job, do not await it
       generateDriveSummaries(id).catch(err => {
@@ -724,6 +852,9 @@ export const getDriveResults = async (req: Request, res: Response) => {
     const students = await prisma.student.findMany({
       where: { role: { driveId: id } },
       include: {
+        role: { select: { name: true } },
+        currentRound: { select: { name: true, roundNumber: true } },
+        currentPanel: { select: { label: true } },
         driveSummaries: {
           where: { driveId: id }
         }
@@ -735,6 +866,9 @@ export const getDriveResults = async (req: Request, res: Response) => {
       rollNo: student.rollNo,
       name: student.name,
       status: student.status, // "in_progress", "shortlisted", "rejected", "pending", "absent"
+      role: student.role?.name || null,
+      currentRound: student.currentRound?.name || null,
+      currentPanel: student.currentPanel?.label || null,
       aiSummary: student.driveSummaries[0]?.content || null
     }));
 
@@ -751,6 +885,7 @@ export const updateInterviewerEligibility = async (req: Request, res: Response) 
     const { roleId, roundIds } = req.body; // roundIds array or null
 
     if (!roleId) return res.status(400).json({ success: false, error: 'roleId is required' });
+    await assertRoleInDrive(roleId, driveId);
 
     // Ensure interviewer belongs to drive
     const interviewer = await prisma.interviewer.findUnique({ where: { id: interviewerId } });
