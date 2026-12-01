@@ -1,11 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
-import RedisMock from 'ioredis-mock';
 
-// Use mock only if USE_MOCK_REDIS is set explicitly
+// Load ioredis-mock lazily only when USE_MOCK_REDIS=true so production builds (--omit=dev) stay lean
 const isTest = process.env.USE_MOCK_REDIS === 'true';
-export const redis = isTest ? new (RedisMock as any)() : new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+const createRedisClient = (): Redis => {
+  if (isTest) {
+    const mod = require('ioredis-mock');
+    const MockRedis = mod.default || mod;
+    return new MockRedis();
+  }
+  return new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+};
+export const redis: Redis = createRedisClient();
 
 // Define scripts (check compiled dir first, fall back to src dir in dev/ts-node)
 const loadScript = (filename: string) => {

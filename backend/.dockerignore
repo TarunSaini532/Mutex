@@ -1,0 +1,9 @@
+node_modules
+dist
+.jest-cache
+.env
+.env.*
+scratch
+coverage
+tests
+*.log

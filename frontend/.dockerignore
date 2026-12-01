@@ -1,0 +1,11 @@
+node_modules
+.next
+.env*
+playwright-report
+test-results
+screenshots
+tests
+scripts
+scratch
+build.txt
+*.tsbuildinfo

@@ -8,7 +8,7 @@ Real-time interview queue management, multi-panel coordination, and candidate ev
 
 - **Backend**: Node.js, Express 5, TypeScript, Socket.IO 4, Prisma 5 (`postgresql`), Redis 7 (`ioredis` + atomic Lua scripts), JWT (`jsonwebtoken`), `bcryptjs`, `groq-sdk`
 - **Frontend**: Next.js `16.2.12` (App Router, Turbopack, `src/proxy.ts` route protection), React 19, Tailwind CSS v4, Zustand (persisted under `'mutex-auth-storage'`), Socket.IO client, `jose`, `papaparse`
-- **Infrastructure & Testing**: Docker Compose (`postgres:15-alpine`, `redis:7-alpine`), Jest 30 (`ts-jest` + Supertest), Playwright
+- **Infrastructure & Testing**: Docker & Docker Compose (`node:20-alpine`, `postgres:15-alpine`, `redis:7-alpine`), Jest 30 (`ts-jest` + Supertest), Playwright
 
 ---
 
@@ -17,11 +17,12 @@ Real-time interview queue management, multi-panel coordination, and candidate ev
 ```text
 Mutex/
 ├── backend/
-│   ├── Dockerfile                 # Multi-stage TypeScript + Lua asset build
+│   ├── Dockerfile                 # Multi-stage TypeScript + Lua + Prisma runtime build
 │   ├── jest.config.js             # Points test runs at *_test DB and Redis DB /15
 │   ├── prisma/
 │   │   ├── schema.prisma          # PostgreSQL schema
-│   │   └── migrations/            # Ordered SQL migrations (including partial unique indexes)
+│   │   ├── migrations/            # Ordered SQL migrations (including partial unique indexes)
+│   │   └── seed.js                # Idempotent dev coordinator/SPC bootstrap script
 │   ├── scripts/                   # Seeding, load-test, AI summary, and diagnostic scripts
 │   ├── src/
 │   │   ├── controllers/           # Auth, setup, action, interviewer, student handlers
@@ -33,6 +34,7 @@ Mutex/
 │   │   └── server.ts              # Express + Socket.IO entrypoint & /health probe
 │   └── tests/                     # 13 Jest unit, concurrency, scoping, and API integration suites
 ├── frontend/
+│   ├── Dockerfile                 # Multi-stage Next.js standalone build
 │   ├── src/
 │   │   ├── app/                   # Portals: /, /login, /staff/login, /coordinator, /spc, /interviewer, /student, /display
 │   │   ├── components/            # NavBar, Modal, SocketProvider
@@ -41,7 +43,8 @@ Mutex/
 │   ├── scripts/                   # Playwright screenshot & portal verification utilities
 │   └── tests/                     # Playwright E2E specs
 ├── docs/                          # Planning and verification reports
-└── docker-compose.yml             # Local PostgreSQL 15 (:5432) and Redis 7 (:6379)
+├── .env.example                   # Optional root env overrides for full-stack Docker Compose
+└── docker-compose.yml             # Full-stack Compose: Postgres 15, Redis 7, Backend (:3001), Frontend (:3000)
 ```
 
 ---
@@ -87,6 +90,29 @@ Mutex/
 
 ## Local Setup
 
+> **Windows note**: Clone the repository into a standard local directory (outside `OneDrive`) so Docker BuildKit and Next.js builds do not encounter OneDrive Cloud Files reparse-point errors.
+
+### Option A: Full-Stack Docker (Fastest Onboarding)
+
+1. *(Optional)* Copy `.env.example` to `.env` if you want to set `GROQ_API_KEY` or customize `JWT_SECRET`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Build and start PostgreSQL, Redis, Backend (`:3001`), and Frontend (`:3000`):
+   ```bash
+   docker compose up --build -d
+   ```
+   The backend container automatically applies Prisma migrations on startup.
+3. Bootstrap default staff accounts (`coord@chitkara.edu.in` and `spc@chitkara.edu.in` / `password123`) once:
+   ```bash
+   docker compose exec backend node prisma/seed.js
+   ```
+4. Open [http://localhost:3000](http://localhost:3000). To stop services cleanly, run `docker compose down`.
+
+---
+
+### Option B: Local Node Development (`npm run dev`)
+
 ### 1. Prerequisites
 
 - Node.js 20+ (tested on Node 22)
@@ -95,7 +121,7 @@ Mutex/
 ### 2. Start Database & Redis
 
 ```bash
-docker compose up -d
+docker compose up -d postgres redis
 ```
 
 ### 3. Configure Environment Variables
